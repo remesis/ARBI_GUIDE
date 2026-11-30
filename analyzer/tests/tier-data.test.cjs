@@ -12,11 +12,13 @@ test("matches tier-list nodes while ignoring presentation asterisks", () => {
 });
 
 test("matches Special nodes and exposes the section subtitle", () => {
-  assert.deepEqual(TierData.findTier("Mot"), {
-    name: "Special",
-    subname: "Survival / Disruption",
-    color: [147, 112, 219],
-  });
+  for (const node of ["Mot", "Ophelia", "Olympus", "Tamu"]) {
+    assert.deepEqual(TierData.findTier(node), {
+      name: "Special",
+      subname: "Survival / Disruption",
+      color: [147, 112, 219],
+    });
+  }
   assert.deepEqual(TierData.findTier("Tuvul Commons"), {
     name: "F-Tier",
     color: [139, 139, 148],

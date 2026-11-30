@@ -5,14 +5,14 @@ const api=(function (data) {
     'C-Tier':[255,143,0],'D-Tier':[226,85,0],'F-Tier':[139,139,148]};
   const comparable = value => String(value ?? '').normalize('NFKC').replace(/\*$/,'').trim().toLowerCase();
   const byName = new Map(data.nodes.map(node => [comparable(node.name),node]));
+  const [specialSection] = data.SPECIAL_SECTIONS;
   return {
     SPECIAL_SECTIONS:data.SPECIAL_SECTIONS,TIERS:data.TIERS,TIER_COLORS:colors,
     findTier(name) {
       const node = byName.get(comparable(name));
       if (!node) return null;
       if (node.tier === 'Special') {
-        const section = data.SPECIAL_SECTIONS.find(section => section.items.some(item => comparable(item) === comparable(name)));
-        return {name:section.name,subname:section.subname,color:[...section.color]};
+        return {name:specialSection.name,subname:specialSection.subname,color:[...specialSection.color]};
       }
       const key = node.tier + '-Tier';
       return {name:key,color:[...colors[key]]};
@@ -76,20 +76,45 @@ const api=(function (data) {
     {
       "name": "Special",
       "subname": "Survival / Disruption",
-      "items": [
-        "Terrorem",
-        "Ani",
-        "Mot",
-        "Kappa",
-        "Ur",
-        "Laomedeia",
-        "Apollo",
-        "Ganymede"
-      ],
       "color": [
         147,
         112,
         219
+      ],
+      "items": [
+        "Malva",
+        "Cameria",
+        "Wahiba",
+        "Zeugma",
+        "Piscinas",
+        "Amarna",
+        "Ur",
+        "Assur",
+        "Zabala",
+        "Kelashin",
+        "Gabii",
+        "Stickney",
+        "Olympus",
+        "Ophelia",
+        "Palus",
+        "Ganymede",
+        "Apollodorus",
+        "Titan",
+        "Elara",
+        "Laomedeia",
+        "V Prime",
+        "Draco",
+        "Nimus",
+        "Kappa",
+        "Selkie",
+        "Tycho",
+        "Apollo",
+        "Yuvarium",
+        "Ani",
+        "Mot",
+        "Terrorem",
+        "Taveuni",
+        "Tamu"
       ]
     }
   ],
@@ -268,7 +293,7 @@ const api=(function (data) {
     },
     {
       "name": "Malva",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Tikal",
@@ -276,7 +301,7 @@ const api=(function (data) {
     },
     {
       "name": "Cameria",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Cholistan",
@@ -284,7 +309,7 @@ const api=(function (data) {
     },
     {
       "name": "Wahiba",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Memphis",
@@ -292,7 +317,7 @@ const api=(function (data) {
     },
     {
       "name": "Zeugma",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Caracol",
@@ -300,11 +325,11 @@ const api=(function (data) {
     },
     {
       "name": "Piscinas",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Amarna",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Ur",
@@ -312,11 +337,11 @@ const api=(function (data) {
     },
     {
       "name": "Assur",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Zabala",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Yursa",
@@ -324,11 +349,11 @@ const api=(function (data) {
     },
     {
       "name": "Kelashin",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Gabii",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Hieracon",
@@ -336,7 +361,7 @@ const api=(function (data) {
     },
     {
       "name": "Stickney",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Despina",
@@ -348,7 +373,7 @@ const api=(function (data) {
     },
     {
       "name": "Olympus",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Everest",
@@ -356,11 +381,11 @@ const api=(function (data) {
     },
     {
       "name": "Ophelia",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Palus",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Ganymede",
@@ -368,15 +393,15 @@ const api=(function (data) {
     },
     {
       "name": "Apollodorus",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Titan",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Elara",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Kiliken",
@@ -388,15 +413,15 @@ const api=(function (data) {
     },
     {
       "name": "V Prime",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Draco",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Nimus",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Kappa",
@@ -404,7 +429,7 @@ const api=(function (data) {
     },
     {
       "name": "Selkie",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Valefor",
@@ -412,7 +437,7 @@ const api=(function (data) {
     },
     {
       "name": "Tycho",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Apollo",
@@ -420,7 +445,7 @@ const api=(function (data) {
     },
     {
       "name": "Yuvarium",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Ani",
@@ -436,11 +461,11 @@ const api=(function (data) {
     },
     {
       "name": "Taveuni",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Tamu",
-      "tier": "F"
+      "tier": "Special"
     },
     {
       "name": "Tuvul Commons",

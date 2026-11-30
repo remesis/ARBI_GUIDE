@@ -7,7 +7,8 @@ Cache it for at least 5 minutes, not a request for every command or page view.
 
 nodes contains each node's id, name, planet, mission_type, tier and saryn_viable.
 Match by id. Tiers are S, A, B, C, D, F or Special.
-TIERS is the S-D tier block. Anything outside it and our Special list is F.
+TIERS is the S-D tier block. All Survival and Disruption Arbitrations are Special.
+Other nodes outside the S-D block are F.
 Unknown nodes should also fall back to F.
 saryn_viable is what the * means: Saryn off-meta viable.
 version changes when the data changes; updated_at is the last saved update.
@@ -19,7 +20,7 @@ B: 10+ VE/min
 C: 9+ VE/min
 D: below 9 VE/min
 F: unlisted nodes
-Special: Survival / Disruption, rated separately
+Special: all Survival and Disruption Arbitrations
 These are tileset specific averages across analyzed runs, with optimal squads and conditions.
 
 Example:
