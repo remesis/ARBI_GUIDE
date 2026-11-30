@@ -25,7 +25,7 @@
   const COMPANION_JOIN_RESOLUTION_SECONDS = 30;
   const PARALLEL_PARSE_MIN_BYTES = 512 * 1024 * 1024;
   const PARALLEL_PARSE_MAX_WORKERS = 4;
-  const PARALLEL_SCANNER_URL = "./scanner-worker.js?v=20261119-23";
+  const PARALLEL_SCANNER_URL = "./scanner-worker.js?v=20261130-24";
   const LIVE_SEGMENT_CACHE = new WeakMap();
   const HIGH_DENSITY_SATURATION_TYPES = new Set(["SURVIVAL", "DISRUPTION", "VOID CASCADE"]);
   const EXPANDED_SATURATION_TYPES = new Set(["SURVIVAL", "DISRUPTION", "MIRROR DEFENSE", "VOID CASCADE"]);
@@ -151,6 +151,7 @@
   const P_ARBITRATION_SELECTION = /\b((?:Sol|Clan|Settlement)Node\d+)_EliteAlert\b/i;
   const P_RESOURCE_BLESSING = /^!?(\d+\.\d+).*LotusProfileData::AddPendingHubBlessing \/Lotus\/Types\/StoreItems\/Boosters\/ResourceDropChanceBlessingStoreItem\b/;
   const P_AGENT_FULL = /OnAgentCreated.*?\/Npc\/(.+?)(\d+)\s+.*?MonitoredTicking\s+(\d+)/;
+  const P_IGNORED_AGENT = /\bSpawned\s+\d+\s+Ignored\s+Ticking\s+\d+\b/;
   const P_NPC = /\/Npc\/([A-Za-z0-9_]+)/;
   const P_PLAYER_COMPANION = /(?:PetAgent$|^SentinelAgent$|^Predasite.*Agent$|^Vulpaphyla.*Agent$|^HelminthCharger.*Agent$|^Companion.*Agent$)/i;
   const P_WAVE_LINE = /^!?(\d+\.\d+).*WaveDefend\.lua: Starting wave (\d+)/;
@@ -749,12 +750,13 @@
           }
         }
         cur.rawEnemySpawns += 1;
+        const ignored = !isDrone && P_IGNORED_AGENT.test(line);
         const full = line.match(P_AGENT_FULL);
         if (full) {
-          cur.allSpawns.push({ name: this.intern(full[1].trim()), tick: Number(full[3]) || null, timestamp: ts });
+          cur.allSpawns.push({ name: this.intern(full[1].trim()), tick: Number(full[3]) || null, timestamp: ts, ignored });
         } else {
           const npc = line.match(P_NPC);
-          cur.allSpawns.push({ name: npc ? this.intern(npc[1].trim()) : null, tick: null, timestamp: ts });
+          cur.allSpawns.push({ name: npc ? this.intern(npc[1].trim()) : null, tick: null, timestamp: ts, ignored });
         }
         return;
       }
@@ -1214,18 +1216,26 @@
     const times = [];
     const types = {};
     let valid = 0;
+    let ignored = 0;
+    let lastSpawn = 0;
     run.allSpawns.forEach((spawn) => {
       if (spawn.name !== null && nonTicking.has(spawn.name)) return;
+      if (spawn.timestamp) lastSpawn = spawn.timestamp;
+      if (spawn.ignored) {
+        ignored += 1;
+        return;
+      }
       valid += 1;
       if (spawn.timestamp) times.push(spawn.timestamp);
       const key = spawn.name || "Unknown";
       types[key] = (types[key] || 0) + 1;
     });
     run.enemySpawns = valid;
+    run.legacyEnemySpawns = valid + ignored;
     run.enemyTimestamps = times;
     run.enemyTypes = Object.fromEntries(Object.entries(types).sort((a, b) => b[1] - a[1]));
     run.nonTickingAgents = [...nonTicking].sort();
-    if (times.length) run.lastActivity = Math.max(run.lastActivity, times[times.length - 1]);
+    if (lastSpawn) run.lastActivity = Math.max(run.lastActivity, lastSpawn);
     run.allSpawns = [];
   }
 
@@ -2041,7 +2051,8 @@
       mission: run.missionType,
       duration: Math.round(run.totalDuration),
       drones: run.droneKills,
-      enemies: run.enemySpawns,
+      // Keep the saved-run ID stable when reimporting a log counted by earlier versions.
+      enemies: run.legacyEnemySpawns ?? run.enemySpawns,
       relativeDrones: relative,
       phaseShape: shape,
     }));

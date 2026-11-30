@@ -1,6 +1,6 @@
 "use strict";
 
-importScripts("./parser.js?v=20261119-90");
+importScripts("./parser.js?v=20261130-91");
 
 const Parser = self.ArbitrationLogParser;
 const tokenPool = new Map();

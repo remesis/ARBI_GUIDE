@@ -858,6 +858,32 @@ test("excludes player companions without removing similarly named enemies", () =
   realEnemies.forEach((npc) => assert.equal(run.enemyTypes[npc], 1));
 });
 
+test("honors the per-agent Ignored flag while preserving telemetry and saved-run identity", async () => {
+  const lines = [];
+  addRun(lines, {
+    offset: 1,
+    node: "SolNode711",
+    name: "Terrorem (Deimos) - Arbitration",
+    level: "/Lotus/Levels/InfestedShip/Survival.level",
+    defense: false,
+  });
+  lines.push(
+    "51.0 AI [Info]: OnAgentCreated /Npc/RusherAgent49 Live 56 Spawned 41 Ignored Ticking 55 Paused 0 IgnoredTicking 7 MonitoredTicking 48",
+    "52.0 AI [Info]: OnAgentCreated /Npc/ChargerAgent50 Live 57 Spawned 41 Ticking 56 Paused 0 IgnoredTicking 7 MonitoredTicking 49",
+    "53.0 AI [Info]: OnAgentCreated /Npc/RusherAgent51 Live 57 Spawned 42 Ignored Ticking 56 Paused 0 IgnoredTicking 7 MonitoredTicking 49",
+  );
+  const text = lines.join("\n");
+  const [run] = await Parser.parseFile(new File([text], "EE.log"));
+  const [legacy] = Parser.parseText(text.replaceAll(" Ignored Ticking", " Ticking"));
+
+  assert.equal(run.enemySpawns, 49);
+  assert.equal(run.enemyTypes.RusherAgent, undefined);
+  assert.equal(run.enemyTimestamps.at(-1), 52);
+  assert.equal(run.droneKills, 7);
+  assert.deepEqual(run.liveCounts, legacy.liveCounts);
+  assert.equal(await Parser.fingerprintRun(run), await Parser.fingerprintRun(legacy));
+});
+
 test("identifies the specific squad members using robotic companions", () => {
   const lines = [
     "0.1 Game [Info]: Host loadout loader finished.",
