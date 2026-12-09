@@ -560,7 +560,7 @@ async function renderDerivation() {
 }
 
 try {
-  const response = await fetch('./data.json?v=20261022-unified-ranges');
+  const response = await fetch('./data.json?v=20261209-tau-ips');
   if (!response.ok) throw new Error(`Catalog request failed (${response.status}).`);
   catalog = unpackCatalog(await response.json());
   connectControls(); if (!restoreSelection()) selectCategory('Primary');
