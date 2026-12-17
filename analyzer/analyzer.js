@@ -778,7 +778,12 @@
   function phaseInfo(run) {
     const defense = run.waveDurations && run.waveDurations.length;
     const saturation = defense ? (run.saturationPerWave || []) : (run.saturationPerRotation || []);
+    const sample = run.clientMetrics;
     const drones = run.dronesPerRotation || [];
+    if (sample?.rotations.length) {
+      const items = sample.rotations.map((rotation, index) => ({ ...rotation, label: String(index + 1) }));
+      return { defense: false, items, noun: "rotation" };
+    }
     const items = defense ? run.waveDurations.map(([label, seconds], index) => ({ label: String(label), seconds, saturation: saturation[index] }))
       : (run.rotationDurations || []).map((seconds, index) => ({
         label: String(index + 1),
@@ -789,8 +794,10 @@
     return { defense: Boolean(defense), items, noun: defense ? "wave" : "rotation" };
   }
 
-  function kpi(label, value, note) {
-    return `<section class="card kpi"><div class="kpi-label">${h(label)}</div><div class="kpi-value">${h(value)}</div><div class="kpi-note">${h(note)}</div></section>`;
+  const ESTIMATE_MARK = '<sup class="estimate-mark" aria-label="Client estimate">*</sup>';
+
+  function kpi(label, value, note, estimated = false) {
+    return `<section class="card kpi"><div class="kpi-label">${h(label)}</div><div class="kpi-value">${h(value)}${estimated ? ESTIMATE_MARK : ""}</div><div class="kpi-note">${h(note)}</div></section>`;
   }
 
   function loadShareDisabled() {
@@ -889,13 +896,17 @@
   }
 
   function renderDroneClearEfficiency(run) {
-    const metrics = run.clientOnly ? {} : droneClearMetrics(run);
+    const sample = run.clientMetrics;
+    const metrics = run.clientOnly
+      ? (sample?.covered ? droneClearMetrics({ enemySpawns: sample.units, droneKills: sample.drones }) : {})
+      : droneClearMetrics(run);
+    const marker = run.clientOnly && sample?.covered ? ESTIMATE_MARK : "";
     const unavailable = run.clientOnly ? "-" : "—";
     const efficiencyLabel = Number.isFinite(metrics.efficiencyPercent) ? `${fmt(metrics.efficiencyPercent, 1)}%` : unavailable;
     const enemiesPerDroneLabel = Number.isFinite(metrics.enemiesPerDrone) ? fmt(metrics.enemiesPerDrone, 2) : unavailable;
     const observedLabel = Number.isFinite(metrics.observedChancePercent) ? `${fmt(metrics.observedChancePercent, 2)}%` : unavailable;
     const gaugePercent = clamp(Number(metrics.efficiencyPercent) || 0, 0, 100);
-    return `<section class="card kpi drone-clear-efficiency-kpi"><div class="drone-clear-labels"><div class="kpi-label">Clear efficiency</div><div class="kpi-label">Enemies / Drone</div></div><div class="drone-clear-values"><div class="kpi-value">${h(efficiencyLabel)}</div><div class="drone-clear-gauge" role="progressbar" aria-label="Drone clear efficiency" aria-valuemin="0" aria-valuemax="100" ${run.clientOnly ? "" : `aria-valuenow="${gaugePercent}"`} aria-valuetext="${h(efficiencyLabel)}"><div class="drone-clear-gauge-fill" style="--drone-clear-width:${gaugePercent}%"></div></div><div class="kpi-value">${h(enemiesPerDroneLabel)}</div></div><div class="kpi-note drone-clear-note">${run.clientOnly ? "Host counts required" : `${h(observedLabel)} observed · 20% Drone chance before 3/3 cap.`}</div></section>`;
+    return `<section class="card kpi drone-clear-efficiency-kpi"><div class="drone-clear-labels"><div class="kpi-label">Clear efficiency</div><div class="kpi-label">Enemies / Drone</div></div><div class="drone-clear-values"><div class="kpi-value">${h(efficiencyLabel)}${marker}</div><div class="drone-clear-gauge" role="progressbar" aria-label="Drone clear efficiency" aria-valuemin="0" aria-valuemax="100" ${!Number.isFinite(metrics.efficiencyPercent) ? "" : `aria-valuenow="${gaugePercent}"`} aria-valuetext="${h(efficiencyLabel)}"><div class="drone-clear-gauge-fill" style="--drone-clear-width:${gaugePercent}%"></div></div><div class="kpi-value">${h(enemiesPerDroneLabel)}${marker}</div></div><div class="kpi-note drone-clear-note">${run.clientOnly && !sample?.covered ? "Host counts required" : `${h(observedLabel)}${marker} observed · 20% Drone chance before 3/3 cap.`}</div></section>`;
   }
 
   function clientPhase(run) {
@@ -912,17 +923,18 @@
       : !sharingEnabled(shareGeneration) ? "Host sharing is unavailable."
       : clientLookups.has(run) ? "Checking for a matching host report."
       : "No match yet. Check within an hour of the host analyzing this run.";
-    return `<span class="badge" data-tooltip="${h(status)}">Client log</span>`;
+    return `<span class="badge" data-tooltip="* Estimated from this client log. ${h(status)}">Client log${ESTIMATE_MARK}</span>`;
   }
 
   function renderClientKpis(run) {
     const units = sum(Object.values(run.clientObservations || {}));
     const drones = run.clientObservations?.CorpusEliteShieldDroneAgent;
+    const pace = run.clientMetrics?.perMinute;
     return `
-      ${kpi(units ? "Units seen" : "Total enemies", units ? fmt(units) : "-", units ? "Partial client count" : "Host required")}
-      ${kpi(drones ? "Drones seen" : "Drones killed", drones ? fmt(drones) : "-", drones ? "Partial client count" : "Host required")}
-      ${kpi("Enemies / min", "-", "Spawn pace")}
-      ${kpi("Total duration", "~" + duration(run.totalDuration), clientPhase(run))}
+      ${kpi(units ? "Units seen" : "Total enemies", units ? fmt(units) : "-", units ? "Client count" : "Host required", !!units)}
+      ${kpi(drones ? "Drones seen" : "Drones killed", drones ? fmt(drones) : "-", drones ? "Shield drones" : "Host required")}
+      ${kpi("Enemies / min", pace ? fmt(pace) : "-", "Spawn pace", !!pace)}
+      ${kpi("Total duration", duration(run.totalDuration), clientPhase(run), true)}
       ${renderDroneClearEfficiency(run)}`;
   }
 
@@ -1050,7 +1062,7 @@
     const low = Math.min(...values), high = Math.max(...values);
     const threshold = phase.defense ? DEFENSE_WAVE_TARGET_SECONDS : avg(values);
     const interception = !run.clientOnly && !phase.defense && run.missionType === "INTERCEPTION";
-    const showRotationDrones = !phase.defense && ["INTERCEPTION", "SURVIVAL", "MIRROR DEFENSE", "INFESTED SALVAGE", "VOID CASCADE"].includes(run.missionType) && !run.clientOnly;
+    const showRotationDrones = !phase.defense && ["INTERCEPTION", "SURVIVAL", "MIRROR DEFENSE", "INFESTED SALVAGE", "VOID CASCADE"].includes(run.missionType) && (!run.clientOnly || run.clientMetrics?.covered);
     const interceptionMaxDeviation = interception
       ? Math.max(0, ...values.map((value) => Math.abs(value - INTERCEPTION_ROTATION_TARGET)))
       : 0;
@@ -1078,17 +1090,19 @@
       const visibleDurationMarkup = CORRELATION_LAYOUT_ACTIVE && !phase.defense && !showRotationDrones
         ? visibleDuration.split(/\s+/).map((part) => `<span>${h(part)}</span>`).join("")
         : h(visibleValue);
+      const marker = run.clientOnly && (!showRotationDrones || item.inferred) ? ESTIMATE_MARK : "";
       const content = CORRELATION_LAYOUT_ACTIVE
-        ? `<span class="clear-cell-content"><strong${!phase.defense && !showRotationDrones ? ' class="clear-duration-stack"' : ""}>${visibleDurationMarkup}</strong></span>`
+        ? `<span class="clear-cell-content"><strong${!phase.defense && !showRotationDrones ? ' class="clear-duration-stack"' : ""}>${visibleDurationMarkup}${marker}</strong></span>`
         : `<span class="clear-cell-content"><small>${shortDuration(item.seconds)}</small><small class="phase-saturation">${h(saturation)}</small></span>`;
       const tooltipDuration = phase.defense ? `${defenseWaveSeconds(item.seconds)}s` : shortDuration(item.seconds);
-      const tooltip = CORRELATION_LAYOUT_ACTIVE
-        ? `${phase.defense ? "Wave" : "Rotation"} ${item.label} · ${tooltipDuration} · Saturation ${saturation}`
+      const tooltip = run.clientOnly
+        ? `Rotation ${item.label} · ~${tooltipDuration}${item.inferred ? " · Inferred from unit order" : ""}`
+        : CORRELATION_LAYOUT_ACTIVE ? `${phase.defense ? "Wave" : "Rotation"} ${item.label} · ${tooltipDuration} · Saturation ${saturation}`
         : `Round ${item.label} - Saturation ${saturation}`;
       return `<div class="heat-cell" data-tooltip="${h(tooltip)}" aria-label="${h(tooltip)}" style="--heat:${color.color};--ink:${color.ink}">${content}</div>`;
     }).join("");
     const subtitle = run.clientOnly
-      ? "Approximate time between rewards. Greener = faster."
+      ? (showRotationDrones ? "Drones seen per rotation. Greener = faster." : "Approximate time per rotation. Greener = faster.")
       : phase.defense ? "Fight time per wave, downtime excluded. Greener = faster."
       : (showRotationDrones
         ? "Color is time per rotation, number is Drones per rotation."
@@ -1100,7 +1114,7 @@
       ? `>${threshold}s`
       : (interception ? `furthest ${shortDuration(interceptionFarthest)}` : `slowest ${shortDuration(high)}`);
     const saturationLegend = CORRELATION_LAYOUT_ACTIVE ? "" : `<span class="round-saturation-legend">##.#% is Saturation per round</span>`;
-    return `<section class="card"><h3 class="card-title">${h(phase.noun)} clear map</h3><p class="card-subtitle">${subtitle}</p><div class="heat-map clear-heat-map" style="--heat-cols:${Math.min(CORRELATION_LAYOUT_ACTIVE && phase.defense ? 25 : 12, phase.items.length)};--mobile-heat-cols:${Math.min(8, phase.items.length)}">${cells}</div><div class="heat-legend"><span class="legend-chip"><i style="--swatch:${PERFORMANCE_SUCCESS}"></i><span>${goodLegend}</span></span><span class="legend-chip"><i style="--swatch:${PERFORMANCE_DANGER}"></i><span>${badLegend}</span></span>${saturationLegend}</div></section>`;
+    return `<section class="card"><h3 class="card-title">${h(phase.noun)} clear map</h3><p class="card-subtitle">${subtitle}</p><div class="heat-map clear-heat-map" style="--heat-cols:${Math.min(CORRELATION_LAYOUT_ACTIVE && phase.defense ? 25 : 12, phase.items.length)};--mobile-heat-cols:${Math.min(8, phase.items.length)}">${cells}</div><div class="heat-legend"><span class="legend-chip"><i style="--swatch:${PERFORMANCE_SUCCESS}"></i><span>${goodLegend}${run.clientOnly ? ESTIMATE_MARK : ""}</span></span><span class="legend-chip"><i style="--swatch:${PERFORMANCE_DANGER}"></i><span>${badLegend}${run.clientOnly ? ESTIMATE_MARK : ""}</span></span>${saturationLegend}</div></section>`;
   }
 
   function dpmElapsed(seconds) {
@@ -1239,11 +1253,23 @@
   }
 
   function renderVitus(run) {
-    const result = run.clientOnly ? null : computeRunVitus(run);
+    // Supply observed counts to the model without changing host-only fields.
+    if (run.clientOnly && run.clientMetrics?.covered) {
+      const { drones, rotations } = run.clientMetrics;
+      const timestamps = rotations.flatMap(r => r.times);
+      const expiry = run.resourceBlessingExpiresAt;
+      const blessed = !Number.isFinite(expiry) ? undefined
+        : expiry >= run.endTime ? drones : expiry <= run.startTime ? 0
+        : timestamps.length === drones ? timestamps.filter(t => t <= expiry).length
+        : Math.round(drones * (expiry - run.startTime) / run.totalDuration);
+      run = { ...run, droneKills: drones, blessedDroneKills: blessed,
+        droneTimestamps: timestamps.length === drones ? timestamps : [] };
+    }
+    const result = run.clientOnly && !run.clientMetrics?.covered ? null : computeRunVitus(run);
     const actualDigits = cleanVitusDigits(run.actualVitus);
     run.actualVitus = actualDigits;
     const view = vitusCardView(run, result, actualDigits);
-    if (run.clientOnly) return `<section class="card vitus-card vitus-card--curve">
+    if (!result) return `<section class="card vitus-card vitus-card--curve">
       <h3 class="card-title">Expected Vitus</h3>
       <p class="card-subtitle">Host counts are needed to estimate drops and luck. VE/min uses client timing.</p>
       ${renderVitusCurveSummary(result, view)}
@@ -1272,7 +1298,7 @@
       ? averageRate * Number(run.totalDuration) / 60
       : null;
     const rateDelta = hasActual && rate !== null && hasAverage ? rate - averageRate : null;
-    if (!result) return { actualDigits, rate, rateDelta, tilesetExpected, pending: "-" };
+    if (!result) return { actualDigits, rate, rateDelta, tilesetExpected, pending: "-", clientOnly: true };
     const actual = hasActual ? entered : result.mean;
     const classified = hasActual ? Parser.classifyVitusScenario(result.scenarios, entered) : result.scenarios[3];
     const color = vitusLuckColor(result.scenarios, classified);
@@ -1282,6 +1308,7 @@
     const tailAtMost = (limit) => upperTail && (shownTail.startsWith("<") || (Number.isFinite(tailNumber) && tailNumber <= limit));
     return {
       actualDigits,
+      clientOnly: run.clientOnly,
       entered,
       hasActual,
       actual,
@@ -1299,7 +1326,7 @@
   }
 
   function renderVitusOriginal(run, result, view) {
-    return `<section class="card vitus-card vitus-card--original">${renderVitusHeading()}<p class="card-subtitle">${h(vitusAssumptionCopy(run))}</p><div class="highlight-panel vitus-entry-panel"><div class="vitus-entry-group"><span class="vitus-actual"><span class="vitus-entry-label">Actual Vitus</span><span id="vitusDelta" class="mini vitus-delta">${h(formatVitusDelta(result, view.entered))}</span></span>${renderVitusInput(view)}<span id="vitusRate" class="vitus-rate">${h(formatVitusRate(run))}</span></div><div id="vitusLuck" class="vitus-luck" style="--luck-color:${view.color}"><strong>${h(view.classified.label)}</strong><div class="mini vitus-tail">${h(view.tailText)}</div></div></div><table class="vitus-table"><thead><tr><th>CHANCE</th><th>TOTAL</th><th>LUCK LEVEL</th></tr></thead><tbody>${result.scenarios.map((scenario) => `<tr class="${scenario === view.classified ? "active" : ""}"><td>${h(formatVitusScenarioChance(scenario.chance))}</td><td><strong>${fmt(scenario.total)}</strong></td><td>${h(scenario.label)}</td></tr>`).join("")}</tbody></table></section>`;
+    return `<section class="card vitus-card vitus-card--original">${renderVitusHeading()}<p class="card-subtitle">${h(vitusAssumptionCopy(run))}</p><div class="highlight-panel vitus-entry-panel"><div class="vitus-entry-group"><span class="vitus-actual"><span class="vitus-entry-label">Actual Vitus</span><span id="vitusDelta" class="mini vitus-delta">${h(formatVitusDelta(result, view.entered))}</span></span>${renderVitusInput(view)}<span id="vitusRate" class="vitus-rate">${h(formatVitusRate(run))}${view.clientOnly && view.rate !== null ? ESTIMATE_MARK : ""}</span></div><div id="vitusLuck" class="vitus-luck" style="--luck-color:${view.color}"><strong>${h(view.classified.label)}</strong><div class="mini vitus-tail">${h(view.tailText)}</div></div></div><table class="vitus-table"><thead><tr><th>CHANCE</th><th>TOTAL</th><th>LUCK LEVEL</th></tr></thead><tbody>${result.scenarios.map((scenario) => `<tr class="${scenario === view.classified ? "active" : ""}"><td>${h(formatVitusScenarioChance(scenario.chance))}</td><td><strong>${fmt(scenario.total)}</strong></td><td>${h(scenario.label)}</td></tr>`).join("")}</tbody></table></section>`;
   }
 
   function actualVitusRate(run) {
@@ -1381,9 +1408,9 @@
     const comparison = view.rateDelta === null ? `${view.pending ?? "⎵"} vs AVG` : `${formatSignedVitus(view.rateDelta, 1)} vs AVG`;
     const comparisonClass = view.rateDelta === null ? "is-pending" : view.rateDelta >= 0 ? "is-positive" : "is-negative";
     const delta = state.showTilesetAverages
-      ? `<div class="vitus-design-rate-delta ${comparisonClass}">${comparison}</div>`
+      ? `<div class="vitus-design-rate-delta ${comparisonClass}">${comparison}${view.clientOnly && view.rateDelta !== null ? ESTIMATE_MARK : ""}</div>`
       : "";
-    return `<div class="vitus-design-rate"><div class="vitus-design-rate-value">${rate} <span>VE/min</span></div>${delta}</div>`;
+    return `<div class="vitus-design-rate"><div class="vitus-design-rate-value">${rate}${view.clientOnly && view.rate !== null ? ESTIMATE_MARK : ""} <span>VE/min</span></div>${delta}</div>`;
   }
 
   function renderVitusGauge(run, result, view) {
@@ -1767,7 +1794,7 @@
     const { fraction } = doubleResourceForRun(run);
     const event = fraction ? `2× Resource Weekend${fraction < 1 ? " (part of run)" : ""}. `
       : run.sourceDateFromLog === false ? "Run date unconfirmed; weekend boost not applied. " : "";
-    return event + vitusBaselineAssumptionCopy(run);
+    return (run.clientOnly ? "Based on drones seen. " : "") + event + vitusBaselineAssumptionCopy(run);
   }
 
   function vitusBaselineAssumptionCopy(run) {
@@ -1876,12 +1903,12 @@
     });
   }
 
-  function renderMetricBars(rows, unavailable) {
+  function renderMetricBars(rows, unavailable, estimated = false) {
     const max = Math.max(1, ...rows.map((row) => row.percent));
     return `<div class="metric-bars">${rows.map(({ label, percent }, index) => {
       const heat = heatColor(1 - index / Math.max(1, rows.length - 1));
       const fill = unavailable ? "" : `<div class="bar-fill" style="--width:${percent / max * 100}%;--color:${heat.color}"></div>`;
-      return `<div class="metric-row"><span>${h(label === "8-12s" ? "8–<12s" : label)}</span><div class="bar-track">${fill}</div><strong>${unavailable ? "-" : fmt(percent, 1) + "%"}</strong></div>`;
+      return `<div class="metric-row"><span>${h(label === "8-12s" ? "8–<12s" : label)}</span><div class="bar-track">${fill}</div><strong>${unavailable ? "-" : fmt(percent, 1) + "%"}${estimated ? ESTIMATE_MARK : ""}</strong></div>`;
     }).join("")}</div>`;
   }
 
@@ -1914,8 +1941,14 @@
   }
 
   function renderCadence(run) {
-    const cadence = run.cadence || { rows: [], droughtPercent: 0 };
-    const activeDrones = (run.droneTimestamps || []).filter((timestamp) => timestamp >= run.startTime && timestamp <= run.endTime);
+    const sample = run.clientMetrics?.cadence;
+    const unavailable = run.clientOnly && !sample;
+    const cadence = sample || run.cadence || { rows: [], droughtPercent: 0 };
+    const activeDrones = sample ? run.clientMetrics.rotations.slice(sample.firstRotation - 1).flatMap(r => r.times)
+      : (run.droneTimestamps || []).filter((timestamp) => timestamp >= run.startTime && timestamp <= run.endTime);
+    const subtitle = sample
+      ? `Client arrivals from R${sample.firstRotation} through R${run.rotations}. Peak counts only those rotations.`
+      : "Share of wait time spent waiting this long for the next drone.";
     const peak = peakInWindow(activeDrones, 10);
     const intervalDelta = runAverageDeltas(run, 0).droneInterval;
     const intervalComparison = !run.clientOnly && state.showTilesetAverages
@@ -1923,15 +1956,15 @@
       : "";
     return `<section class="card">
       <h3 class="card-title">Drone cadence</h3>
-      <p class="card-subtitle">Share of wait time spent waiting this long for the next drone.</p>
-      ${renderMetricBars(cadence.rows, run.clientOnly)}
+      <p class="card-subtitle">${subtitle}</p>
+      ${renderMetricBars(cadence.rows, unavailable, !!sample)}
       <div class="highlight-panel cadence-summary" style="margin-top:13px">
         <div class="cadence-summary-item cadence-summary-interval">
           <span class="mini">Drone Interval</span>
-          <div class="cadence-interval-value-row"><div class="big">${run.clientOnly ? "-" : fmt(run.avgDroneInterval, 2) + "s"}</div>${intervalComparison}</div>
+          <div class="cadence-interval-value-row"><div class="big">${unavailable ? "-" : fmt(sample?.interval ?? run.avgDroneInterval, 2) + "s"}${sample ? ESTIMATE_MARK : ""}</div>${intervalComparison}</div>
         </div>
-        <div class="cadence-summary-item cadence-summary-dry"><span class="mini">Dry ≥12s</span><div class="big">${run.clientOnly ? "-" : fmt(cadence.droughtPercent, 1) + "%"}</div></div>
-        <div class="cadence-summary-item cadence-summary-peak"><span class="mini">Peak / 10s</span><div class="big">${run.clientOnly ? "-" : fmt(peak.count)}</div></div>
+        <div class="cadence-summary-item cadence-summary-dry"><span class="mini">Dry ≥12s</span><div class="big">${unavailable ? "-" : fmt(cadence.droughtPercent, 1) + "%"}${sample ? ESTIMATE_MARK : ""}</div></div>
+        <div class="cadence-summary-item cadence-summary-peak"><span class="mini">Peak / 10s</span><div class="big">${unavailable ? "-" : fmt(peak.count)}</div></div>
       </div>
     </section>`;
   }
@@ -1958,7 +1991,7 @@
     if (!entries.length) return `<section class="card">${heading}<p class="card-subtitle">${run.clientOnly ? "-" : "Unit names were unavailable in this log."}</p></section>`;
     const total = sum(entries.map((entry) => entry[1]));
     const gradient = CORRELATION_LAYOUT_ACTIVE ? "" : `<div class="composition-bar">${entries.map(([name,count],index) => { const heat=heatColor(1-index/Math.max(1,entries.length-1)); const tooltip=`${prettyNpc(name)}: ${fmt(count)}`; return `<div class="composition-segment" style="width:${count/total*100}%;--segment:${heat.color}" data-tooltip="${h(tooltip)}">${count/total>.1 ? `${fmt(count/total*100)}%` : ""}</div>`; }).join("")}</div>`;
-    return `<section class="card">${heading}<p class="card-subtitle">${run.clientOnly ? "Unique units seen by this client. May include allies or miss spawns." : "Share of locally parsed spawns by unit."}</p>${gradient}<div class="composition-list">${entries.map(([name,count],index) => { const heat=heatColor(1-index/Math.max(1,entries.length-1)); return `<div class="composition-item" style="--segment:${heat.color}"><i></i><span data-tooltip="${h(name)}">${h(prettyNpc(name))}</span><strong>${fmt(count)}</strong></div>`; }).join("")}</div></section>`;
+    return `<section class="card">${heading}<p class="card-subtitle">${run.clientOnly ? "Unique units seen by this client. May include allies or miss spawns." : "Share of locally parsed spawns by unit."}</p>${gradient}<div class="composition-list">${entries.map(([name,count],index) => { const heat=heatColor(1-index/Math.max(1,entries.length-1)); return `<div class="composition-item" style="--segment:${heat.color}"><i></i><span data-tooltip="${h(name)}">${h(prettyNpc(name))}</span><strong>${fmt(count)}${run.clientOnly && name !== "CorpusEliteShieldDroneAgent" ? ESTIMATE_MARK : ""}</strong></div>`; }).join("")}</div></section>`;
   }
 
   function prettyNpc(value) {
@@ -2280,7 +2313,7 @@
     $("#searchCount").textContent = queryCount;
     $("#mobileSearchCount").textContent = queryCount;
     $("#clearRunsBtn").disabled = !state.runs.length;
-    $("#runList").innerHTML = visible.length ? visible.map(({run,index})=>`<button class="run-button ${!state.activeSavedId && index===state.activeIndex?"active":""}" type="button" data-index="${index}"><span class="run-accent"></span><span class="run-copy"><strong>${h(run.node)}</strong><span>${h(run.missionType)} · ${h(run.planet)}</span></span><span class="run-meta"><strong class="${Number(run.totalDuration) < INITIAL_RUN_MIN_SECONDS ? "short-run-duration" : ""}">${run.clientOnly ? "~" : ""}${duration(run.totalDuration)}</strong>${run.clientOnly ? "Client log" : fmt(run.droneKills) + " drones"}</span></button>`).join("") : `<div class="no-runs">${state.runs.length ? "No matching runs." : "No analyzed runs."}</div>`;
+    $("#runList").innerHTML = visible.length ? visible.map(({run,index})=>`<button class="run-button ${!state.activeSavedId && index===state.activeIndex?"active":""}" type="button" data-index="${index}"><span class="run-accent"></span><span class="run-copy"><strong>${h(run.node)}</strong><span>${h(run.missionType)} · ${h(run.planet)}</span></span><span class="run-meta"><strong class="${Number(run.totalDuration) < INITIAL_RUN_MIN_SECONDS ? "short-run-duration" : ""}">${duration(run.totalDuration)}${run.clientOnly ? ESTIMATE_MARK : ""}</strong>${run.clientOnly ? "Client log" : fmt(run.droneKills) + " drones"}</span></button>`).join("") : `<div class="no-runs">${state.runs.length ? "No matching runs." : "No analyzed runs."}</div>`;
     $$(".run-button",$("#runList")).forEach((button)=>button.addEventListener("click",()=>{
       state.activeSavedId=""; state.activeIndex=Number(button.dataset.index); renderSavedRunList(); renderRunList(); renderReport(state.runs[state.activeIndex]); focusActualVitusEntry(); document.body.classList.remove("sidebar-open");
     }));
@@ -2301,7 +2334,7 @@
         <button class="saved-run-button" type="button" data-saved-open="${h(record.id)}">
           <span class="run-accent"></span>
           <span class="saved-run-copy"><strong>${h(run.node || "Saved run")}</strong><span>${h(run.missionType || "ARBITRATION")} - ${h(run.planet || "Unknown")}</span><time${dateTime ? ` datetime="${h(dateTime)}"` : ""}>${h(dateLabel)}</time></span>
-          <span class="run-meta"><strong class="${Number(run.totalDuration) < INITIAL_RUN_MIN_SECONDS ? "short-run-duration" : ""}">${run.clientOnly ? "~" : ""}${duration(run.totalDuration)}</strong>${run.clientOnly ? "Client log" : fmt(run.droneKills) + " drones"}</span>
+          <span class="run-meta"><strong class="${Number(run.totalDuration) < INITIAL_RUN_MIN_SECONDS ? "short-run-duration" : ""}">${duration(run.totalDuration)}${run.clientOnly ? ESTIMATE_MARK : ""}</strong>${run.clientOnly ? "Client log" : fmt(run.droneKills) + " drones"}</span>
         </button>
         <button class="saved-run-delete" type="button" data-saved-delete="${h(record.id)}" aria-label="Remove ${h(run.node || "run")} from saved runs" data-tooltip="Remove saved run"><svg width="15" height="15" aria-hidden="true"><use href="#icon-trash"></use></svg></button>
       </div>`;
@@ -2507,28 +2540,32 @@
     const blessingExpiry = effectiveBlessingExpiry(run);
     const canUseClientFreshBlessingOverride = !run.clientOnly && canUseClientFreshBlessing(run);
     if (!phases.length) return { phases: [], metrics: [], phaseNoun, axisPrefix, fixedIntervals, blessingExpiry, canUseClientFreshBlessing: canUseClientFreshBlessingOverride, clientFreshBlessing: run.clientFreshBlessing === true, resourceBlessingRefreshUnconfirmed: run.resourceBlessingRefreshUnconfirmed === true };
-    const dronesByPhase = correlationPhaseBuckets(run.droneTimestamps, phases, run);
+    const local = run.clientOnly ? run.clientMetrics?.rotations : null;
+    const dronesByPhase = local ? local.map(r => r.times) : correlationPhaseBuckets(run.droneTimestamps, phases, run);
     const enemiesByPhase = correlationPhaseBuckets(run.enemyTimestamps, phases, run);
     const threshold = ["SURVIVAL", "DISRUPTION", "VOID CASCADE"].includes(run.missionType) ? 30 : 15;
-    const droneValues = dronesByPhase.map((times) => times.length);
-    const enemyValues = enemiesByPhase.map((times) => times.length);
+    const droneValues = local ? local.map(r => r.drones) : dronesByPhase.map((times) => times.length);
+    const enemyValues = local ? local.map(r => r.units) : enemiesByPhase.map((times) => times.length);
     const definitions = [
       { id: "drones", name: "Drones", color: "#32d583", dash: "9 5", values: droneValues, digits: 0, avgDigits: 1 },
       { id: "spawns", name: "Spawns", color: "#ff5a5f", dash: "4 4", values: enemyValues, digits: 0, avgDigits: 1 },
-      { id: "time", name: "Time", color: "#55a7ff", dash: "11 4 2 4", values: phases.map((phase) => phase.seconds), format: phaseDuration, averageFormat: shortDuration },
+      { id: "time", name: "Time", color: "#55a7ff", dash: "11 4 2 4", values: local ? local.map(r => r.seconds) : phases.map((phase) => phase.seconds), format: phaseDuration, averageFormat: shortDuration },
       { id: "saturation", name: "Saturation", color: "#a879ff", dash: "", values: phases.map((phase) => Parser.helpers.calculateRangeSaturation(run, phase.from, phase.to, threshold)), suffix: "%", digits: 1, avgDigits: 1 },
-      { id: "dry", name: "Dry ≥12s", color: "#ff9f1c", dash: "12 4", values: dronesByPhase.map((times) => correlationDryPercent(run, times)), suffix: "%", digits: 1, avgDigits: 1 },
+      { id: "dry", name: "Dry ≥12s", color: "#ff9f1c", dash: "12 4", values: dronesByPhase.map((times) => run.clientOnly && times.length < 2 ? null : correlationDryPercent(run, times)), suffix: "%", digits: 1, avgDigits: 1 },
       { id: "occupancy", name: "Enemy occupancy", color: "#2dd4bf", dash: "2 2", values: phases.map((phase) => Parser.helpers.calculateRangeOccupancy(run, phase.from, phase.to)), suffix: "%", digits: 1, avgDigits: 1 },
       { id: "enemiesPerDrone", name: "Enemies / drone", color: "#f472b6", dash: "8 3 2 3", values: enemyValues.map((count, index) => droneValues[index] ? Math.max(0, count - droneValues[index]) / droneValues[index] : null), digits: 2, avgDigits: 2 },
-      { id: "peak", name: "Peak / 10s", color: "#facc15", dash: "1 5", values: dronesByPhase.map((times) => correlationPeak(times)), digits: 0, avgDigits: 1 },
+      { id: "peak", name: "Peak / 10s", color: "#facc15", dash: "1 5", values: dronesByPhase.map((times) => run.clientOnly && !times.length ? null : correlationPeak(times)), digits: 0, avgDigits: 1 },
     ];
     const metrics = definitions.map((metric) => {
-      if (run.clientOnly && metric.id !== "time") {
+      const finite = metric.values.filter(Number.isFinite);
+      if (run.clientOnly && (!finite.length || (metric.id !== "time" && !local)
+          || metric.id === "occupancy" || metric.id === "saturation")) {
         return { ...metric, unavailable: true, values: [], normalized: [], average: null };
       }
-      const finite = metric.values.filter(Number.isFinite);
+      const estimated = run.clientOnly && !["drones", "peak"].includes(metric.id);
       return {
-        ...metric,
+        ...metric, estimated,
+        inferred: local && metric.id === "drones" ? local.map(r => r.inferred) : null,
         average: finite.length ? avg(finite) : null,
         normalized: standardizeCorrelationValues(metric.values),
       };
@@ -2543,6 +2580,13 @@
     if (!average && metric.format) return metric.format(value);
     const digits = average ? (metric.avgDigits ?? metric.digits ?? 1) : (metric.digits ?? 1);
     return `${fmt(value, digits)}${metric.suffix || ""}`;
+  }
+
+  function correlationReadout(metric, index) {
+    const average = index === undefined;
+    const value = average ? metric.average : metric.values[index];
+    const estimated = metric.estimated || (average ? metric.inferred?.some(Boolean) : metric.inferred?.[index]);
+    return h(correlationMetricValue(metric, value, average)) + (estimated && Number.isFinite(value) ? ESTIMATE_MARK : "");
   }
 
   function correlationLinePath(metric, x, y) {
@@ -2577,7 +2621,7 @@
     const axisPrefix = data.axisPrefix || "R";
     const title = data.fixedIntervals ? "6-minute interval correlation" : "Rotation correlation";
     const subtitle = data.clientOnly
-      ? "Approximate rotation times relative to your average. Other metrics require a host report."
+      ? "Each line shows deviation from its average over recorded rotations. Gaps indicate missing data."
       : data.fixedIntervals ? "Each line shows deviation across fixed six-minute active-time intervals. Select legend items to show or hide metrics."
       : "Each line shows deviation from its own run average. Select legend items to show or hide metrics.";
     if (!data.phases.length) return `<section class="card correlation-card"><h3 class="card-title">${title}</h3><p class="card-subtitle">No complete ${phaseNoun.toLocaleLowerCase()} data found.</p></section>`;
@@ -2596,8 +2640,10 @@
     const xLabels = data.phases.map((phase, index) => ((index % tickStep === 0 || index === data.phases.length - 1)
       ? `<text x="${x(index)}" y="${height - 7}" text-anchor="middle">${data.fixedIntervals ? h(phase.axisLabel) : `${axisPrefix}${index + 1}`}</text>`
       : "")).join("");
-    const series = data.metrics.filter((metric) => !metric.unavailable).map((metric) => {
-      const visible = data.clientOnly || state.correlationVisibility[metric.id] !== false;
+    const available = data.metrics.filter(metric => !metric.unavailable);
+    const isVisible = metric => (data.clientOnly && available.length === 1) || state.correlationVisibility[metric.id] !== false;
+    const series = available.map((metric) => {
+      const visible = isVisible(metric);
       const circles = metric.normalized.map((value, index) => Number.isFinite(value)
         ? `<circle data-correlation-index="${index}" cx="${x(index).toFixed(2)}" cy="${y(clamp(value, -2, 3)).toFixed(2)}" r="2.5"></circle>`
         : "").join("");
@@ -2632,9 +2678,9 @@
     const hitWidth = plotWidth / Math.max(1, data.phases.length);
     const hits = data.phases.map((_, index) => `<rect class="correlation-hit" data-correlation-index="${index}" data-correlation-x="${x(index).toFixed(2)}" x="${(x(index) - hitWidth / 2).toFixed(2)}" y="${pad.top}" width="${Math.max(4, hitWidth).toFixed(2)}" height="${plotHeight}"></rect>`).join("");
     const legend = data.metrics.map((metric) => {
-      const control = data.clientOnly ? "disabled"
-        : `data-correlation-toggle="${metric.id}" aria-pressed="${state.correlationVisibility[metric.id] !== false}"`;
-      return `<button class="correlation-legend-item${metric.unavailable ? " is-unavailable" : ""}" type="button" ${control} style="--series:${metric.color}"><i></i><span>${h(metric.name)}</span><em>AVG ${h(correlationMetricValue(metric, metric.average, true))}</em></button>`;
+      const control = metric.unavailable || (data.clientOnly && available.length === 1) ? "disabled"
+        : `data-correlation-toggle="${metric.id}" aria-pressed="${isVisible(metric)}"`;
+      return `<button class="correlation-legend-item${metric.unavailable ? " is-unavailable" : ""}" type="button" ${control} style="--series:${metric.color}"><i></i><span>${h(metric.name)}</span><em>AVG ${correlationReadout(metric)}</em></button>`;
     }).join("");
     return `<section class="card correlation-card"><h3 class="card-title">${title}</h3>${blessingStatus}<p class="card-subtitle">${subtitle}</p><div class="correlation-tooltip-stage"><div class="correlation-tooltip" role="status" hidden data-html2canvas-ignore="true"></div></div><div class="correlation-chart-wrap"><svg class="correlation-chart" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" aria-label="Per-${h(phaseNoun.toLocaleLowerCase())} metric correlation chart"><g class="correlation-grid">${grid}</g><line class="correlation-average" x1="${pad.left}" y1="${y(0)}" x2="${width - pad.right}" y2="${y(0)}"></line>${series}${blessingLine}<line class="correlation-hover-guide" x1="0" y1="${pad.top}" x2="0" y2="${height - pad.bottom}" hidden></line><g class="correlation-axis">${xLabels}</g><g class="correlation-hits">${hits}</g></svg></div><div class="correlation-legend">${legend}</div></section>`;
   }
@@ -2687,7 +2733,7 @@
           : `${data.phaseNoun || "Rotation"} ${index + 1}`;
         clearActive();
         card.querySelectorAll(`.correlation-series:not([hidden]) circle[data-correlation-index="${index}"]`).forEach((circle) => circle.classList.add("is-active"));
-        tooltip.innerHTML = `<strong>${h(phaseHeading)}</strong>${data.metrics.map((metric) => `<span><i style="--series:${metric.color}"></i><em>${h(metric.name)}</em><b>${h(correlationMetricValue(metric, metric.values[index]))}</b></span>`).join("")}`;
+        tooltip.innerHTML = `<strong>${h(phaseHeading)}</strong>${data.metrics.map((metric) => `<span><i style="--series:${metric.color}"></i><em>${h(metric.name)}</em><b>${correlationReadout(metric, index)}</b></span>`).join("")}`;
         tooltip.hidden = false;
         guide.setAttribute("x1", hit.dataset.correlationX);
         guide.setAttribute("x2", hit.dataset.correlationX);

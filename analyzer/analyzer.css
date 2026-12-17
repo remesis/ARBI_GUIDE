@@ -341,6 +341,11 @@ body.empty-page-drag::after {
 .tier-badge-label { position: relative; }
 .report-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
 .badge { display: inline-flex; padding: 6px 10px; border-radius: 5px; background: #29292f; color: #c5c5cd; font-size: 11px; font-weight: 900; letter-spacing: .13em; text-transform: uppercase; }
+.estimate-mark { color: #ffda37; font-weight: 900; font-size: .85em; line-height: 1; margin-left: .08em; vertical-align: top; }
+.badge .estimate-mark { margin-left: .24em; font-size: 1.15em; }
+.heat-cell .estimate-mark { text-shadow: 0 1px 2px #121212, 0 0 2px #121212; }
+.clear-duration-stack { position: relative; }
+.clear-duration-stack .estimate-mark { position: absolute; left: 100%; top: 0; }
 .badge.mission { background: var(--red); color: white; }
 .squad-line { display: flex; align-items: center; flex-wrap: wrap; margin-top: 8px; color: var(--muted); font-size: 14px; }
 .squad-member { display: inline-flex; align-items: center; flex: 0 0 auto; }

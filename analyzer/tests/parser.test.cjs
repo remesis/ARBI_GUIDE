@@ -1312,3 +1312,36 @@ test("accepts warning-prefixed Defense wave end timestamps", () => {
   assert.ok(run);
   assert.deepEqual(run.waveDurations, [[1, 7]]);
 });
+
+test("standalone client sightings keep distinct variants and never time a previous occupant", async () => {
+  const lines = [
+    '1.000 Client loaded {"name":"SolNode450_EliteAlert"} with MissionInfo:',
+    "2.000 Game [Info]: OnStateStarted, mission type=MT_DEFENSE",
+    "101.000 Sys [Info]: Created /Lotus/Interface/DefenseReward.swf",
+    "111.000 Game [Info]: GetQueuedTransmission returns: /DCitGnrStrt",
+    "112.000 Net [Info]: Reusing id=1, previously had HeavyFemaleGrineerAvatarDesert1, new object: EliteRifleLancerAvatarLeader5.",
+    "113.000 Net [Info]: Reusing id=2, previously had CorpusEliteShieldDroneAvatar2, new object: CorpusEliteShieldDroneAvatar6.",
+    "114.000 Net [Info]: Reusing id=3, previously had EliteSpacemanAvatarLeader4, new object: EliteSpacemanAvatar7.",
+    "115.000 Net [Info]: Reusing id=4, previously had CorpusEliteShieldDroneAvatar6, new object: CorpusEliteShieldDroneAvatar8.",
+    "116.000 Net [Info]: Reusing id=5, previously had HeavyFemaleGrineerAvatarDesertLeader3, new object: LotusCloneAvatar9.",
+    "201.000 Sys [Info]: Created /Lotus/Interface/DefenseReward.swf",
+  ];
+  const parse = lines => Parser.parseText(lines.join("\n"), { includeClients: true })[0];
+  const client = parse(lines);
+  assert.equal(client.clientObservations.HeavyFemaleGrineerAgent, 2);
+  assert.equal(client.clientObservations.EliteSpacemanAgent, 2);
+  assert.equal(client.clientObservations.CorpusEliteShieldDroneAgent, 3);
+  assert.equal(client.clientMetrics.units, 8);
+  assert.equal(client.clientMetrics.covered, false);
+  assert.equal(client.droneKills, 0);
+  assert.equal(await Parser.buildContribution(client), null);
+  const [first, second] = client.clientMetrics.rotations;
+  assert.equal(first.inferred, true);
+  assert.equal(first.drones, 1);
+  assert.deepEqual(first.times, []);
+  assert.deepEqual(second.times, [113, 115]);
+  assert.equal(second.seconds, 90);
+  assert.equal(client.clientMetrics.cadence.firstRotation, 2);
+  const ambiguous = parse(lines.filter(line => !line.includes("EliteSpacemanAvatarLeader4")));
+  assert.equal(ambiguous.clientMetrics.rotations[0].drones, null);
+});

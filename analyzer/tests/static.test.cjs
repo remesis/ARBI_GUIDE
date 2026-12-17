@@ -32,7 +32,7 @@ test("local page includes guide navigation, log-folder helper, and PNG clipboard
   assert.equal(appBundles.length, 1);
   assert.equal(fs.readFileSync(path.join(analyzerDir, appBundles[0][1]), "utf8"),
     fs.readFileSync(path.join(analyzerDir, "analyzer.js"), "utf8"));
-  assert.match(html, /analyzer\.css\?v=20261217-104/);
+  assert.match(html, /analyzer\.css\?v=20261217-105/);
   assert.match(html, /document\.documentElement\.dataset\.analyzerLayout = "correlation-test"/);
   assert.match(html, /correlation-test\.css\?v=20260928-41/);
   assert.doesNotMatch(html, /URLSearchParams\(location\.search\).*layout/);
@@ -283,7 +283,7 @@ test("local page includes guide navigation, log-folder helper, and PNG clipboard
   assert.match(js, /syncReportHeaderAccent\(report\);\s*const captureBounds = measureExportStage\(stage, report\)/);
   assert.match(css, /\.saturation-card/);
   assert.match(js, /renderMetricBars\(saturation\.rows, run\.clientOnly\)/);
-  assert.match(js, /renderMetricBars\(cadence\.rows, run\.clientOnly\)/);
+  assert.match(js, /renderMetricBars\(cadence\.rows, unavailable, !!sample\)/);
   assert.match(js, /heatColor\(1 - index \/ Math\.max\(1, rows\.length - 1\)\)/);
   assert.match(css, /\.clear-heat-map/);
   assert.match(css, /\.activity-scroll\s*\{[^}]*overflow:\s*visible/);
@@ -769,7 +769,7 @@ test("clear efficiency excludes drones and uses the approved gauge KPI", () => {
   assert.match(js, /Math\.max\(0, count - droneValues\[index\]\) \/ droneValues\[index\]/);
   assert.match(css, /\.drone-clear-efficiency-kpi\s*\{[^}]*grid-column:\s*span 2/);
   assert.match(js, /class="drone-clear-labels"><div class="kpi-label">Clear efficiency<\/div><div class="kpi-label">Enemies \/ Drone<\/div>/);
-  assert.match(js, /class="drone-clear-values"><div class="kpi-value">\$\{h\(efficiencyLabel\)\}<\/div><div class="drone-clear-gauge"/);
+  assert.match(js, /class="drone-clear-values"><div class="kpi-value">\$\{h\(efficiencyLabel\)\}\$\{marker\}<\/div><div class="drone-clear-gauge"/);
   assert.match(css, /\.drone-clear-values\s*\{[^}]*grid-template-columns:\s*max-content minmax\(48px, 1fr\) max-content/);
   assert.match(css, /\.drone-clear-values \.kpi-value\s*\{[^}]*font-size:\s*clamp\(20px, calc\(11\.5cqi - 4px\), 37px\)/);
   assert.match(css, /\.drone-clear-gauge\s*\{[^}]*height:\s*12px[^}]*box-shadow:/);
@@ -1109,7 +1109,7 @@ test("production correlation layout keeps the compact metrics and fixed hover re
   assert.match(js, /class="cadence-interval-value-row"[\s\S]*?\$\{intervalComparison\}/);
   assert.match(js, /formatSignedVitus\(value, 2\)\}s`?, false/);
   assert.match(js, /<span class="mini">Dry ≥12s<\/span>/);
-  assert.match(js, /<span class="mini">Peak \/ 10s<\/span><div class="big">\$\{run\.clientOnly \? "-" : fmt\(peak\.count\)\}<\/div>/);
+  assert.match(js, /<span class="mini">Peak \/ 10s<\/span><div class="big">\$\{unavailable \? "-" : fmt\(peak\.count\)\}<\/div>/);
   assert.doesNotMatch(js, /peak-value-row/);
   assert.match(fs.readFileSync(path.join(analyzerDir, "analyzer.css"), "utf8"), /\.cadence-summary\s*\{[^}]*display:\s*flex[^}]*justify-content:\s*space-between/);
   assert.match(js, /class="correlation-tooltip-stage"/);

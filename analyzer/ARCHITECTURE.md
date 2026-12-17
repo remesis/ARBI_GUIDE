@@ -19,9 +19,15 @@ browser. The Pages bundle never uploads an `EE.log` or arbitrary log lines.
    list while still contributing the reduced run record.
 6. Client reports never contribute to the aggregate endpoint. The browser keeps
    reward timing and observed unit types separate from confirmed host counts.
-   The page and PNG use the same dashboard for all runs. Until a host report
-   matches, only recorded rotation timings are plotted. Unavailable host
-   metrics use dashes and do not participate in comparisons.
+   The page and PNG use the same dashboard for all runs. A yellow asterisk
+   identifies estimates in a standalone client report. The tileset benchmark
+   keeps its normal label. Unavailable measurements use dashes.
+
+   Only new objects supply arrival times. A previous occupant can supply a
+   missing sighting, but its slot reuse time is unrelated to its spawn time.
+   On Tyana Pass, earlier rotations can be inferred when the complete faction
+   sequence agrees with every timed sighting. Cadence requires timed rotations.
+   Client summaries stay separate from host counts, sharing and contributions.
 
 ### Temporary squad reports
 

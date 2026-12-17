@@ -25,7 +25,7 @@
   const COMPANION_JOIN_RESOLUTION_SECONDS = 30;
   const PARALLEL_PARSE_MIN_BYTES = 512 * 1024 * 1024;
   const PARALLEL_PARSE_MAX_WORKERS = 4;
-  const PARALLEL_SCANNER_URL = "./scanner-worker.js?v=20261217-25";
+  const PARALLEL_SCANNER_URL = "./scanner-worker.js?v=20261217-26";
   const LIVE_SEGMENT_CACHE = new WeakMap();
   const HIGH_DENSITY_SATURATION_TYPES = new Set(["SURVIVAL", "DISRUPTION", "VOID CASCADE"]);
   const EXPANDED_SATURATION_TYPES = new Set(["SURVIVAL", "DISRUPTION", "MIRROR DEFENSE", "VOID CASCADE"]);
@@ -174,7 +174,7 @@
   const P_ELITE_ALERT = /^!?(\d+\.\d+).*EliteAlertMission at ((?:Sol|Clan|Settlement)Node\d+)(?:\s+\(([^)]{1,120})\))?/i;
   const P_LEVEL = /^!?(\d+\.\d+).*Game \[Info\]: Level=(\/[^\s,]+)/;
   const P_LEVEL_COMPONENT = /Required by object (\/Lotus\/Levels\/[A-Za-z0-9_/-]+)\/Scope/;
-  const P_RELEVANT_TOKEN = /JoinSquadSessionCallback\. Session id=|CHATREDUX - SessionID:|HostSessionDone \(|SendSessionUpdate: updating sessionId:|DeleteSessionCallback\(|Host migration, local|Game successfully connected to:|OnStateStarted, mission type=|GameRulesImpl - changing state from SS_STARTED to SS_ENDING|MISSION_SCORE |nemesis: adding squad member |seed=|"seed" :|DefenseGameMiddleTrans|Reusing id=|Current time:|OnAgentCreated|Destroying CorpusEliteShieldDroneAvatar|ResourceDropChanceBlessingStoreItem|LotusProfileData::OnRequestHubBlessings|LotusProfileData::SendHubBlessing|LotusProfileData::OnSendHubBlessing|Mission name:|ShowMissionVote|_EliteAlert|enemySpec=\/Lotus\/Types\/Game\/EnemySpecs\/Zariman\/|spawn point:|AI Agent Initialize|EliteAlertMission at|Game \[Info\]: Level=|Required by object \/Lotus\/Levels\/|_SleepBetweenWaves|DefenseReward\.swf|ProjectionsCountdown\.swf|Starting wave|Defense wave:|Loop Defense wave:|TerritoryMission\.lua|PurifyMission\.lua: ModeState =|Survival: Starting survival|Survival: Gave reward tier|Zariman Survival \(Void Cascade\): State Change: ENDLESS|ZarimanSurvivalMission\.lua: Gave reward tier|Disruption: State change: ARTIFACT_ROUND|Disruption: Endless mission reward given|EOM: All players extracting|loadout loader finished|change=UNREGISTERED|received JOIN message from|received LEAVE message from|AddSquadMember:|Client joining mission in-progress|setting owner player to|SentinelAvatar: registering|LotusSentinelAvatar with ID|MonitoredTicking|Live /g;
+  const P_RELEVANT_TOKEN = /JoinSquadSessionCallback\. Session id=|CHATREDUX - SessionID:|HostSessionDone \(|SendSessionUpdate: updating sessionId:|DeleteSessionCallback\(|Host migration, local|Game successfully connected to:|OnStateStarted, mission type=|GameRulesImpl - changing state from SS_STARTED to SS_ENDING|MISSION_SCORE |nemesis: adding squad member |seed=|"seed" :|DefenseGameMiddleTrans|DCitGnrStrt|Reusing id=|Current time:|OnAgentCreated|Destroying CorpusEliteShieldDroneAvatar|ResourceDropChanceBlessingStoreItem|LotusProfileData::OnRequestHubBlessings|LotusProfileData::SendHubBlessing|LotusProfileData::OnSendHubBlessing|Mission name:|ShowMissionVote|_EliteAlert|enemySpec=\/Lotus\/Types\/Game\/EnemySpecs\/Zariman\/|spawn point:|AI Agent Initialize|EliteAlertMission at|Game \[Info\]: Level=|Required by object \/Lotus\/Levels\/|_SleepBetweenWaves|DefenseReward\.swf|ProjectionsCountdown\.swf|Starting wave|Defense wave:|Loop Defense wave:|TerritoryMission\.lua|PurifyMission\.lua: ModeState =|Survival: Starting survival|Survival: Gave reward tier|Zariman Survival \(Void Cascade\): State Change: ENDLESS|ZarimanSurvivalMission\.lua: Gave reward tier|Disruption: State change: ARTIFACT_ROUND|Disruption: Endless mission reward given|EOM: All players extracting|loadout loader finished|change=UNREGISTERED|received JOIN message from|received LEAVE message from|AddSquadMember:|Client joining mission in-progress|setting owner player to|SentinelAvatar: registering|LotusSentinelAvatar with ID|MonitoredTicking|Live /g;
 
   const UTC_MONTH_INDEX = Object.freeze({
     Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5,
@@ -469,24 +469,36 @@
           info.defenseStart ||= Number(line.match(P_TIMESTAMP)?.[1]);
         }
         break;
-      case "Reusing id=":
-        if (!info.client || info.avatars.size >= 200000) break;
-        for (const match of line.matchAll(/(?:previously had |new object: )([A-Za-z]\w{0,90}Avatar)(\d+)\b/g)) {
-          const type = match[1];
-          if (/Tenno|Operator|PetAvatar|Sentinel|Ally|Replicant|Clone|Turret|Dropship|CrewShip|Maggot|RusherAvatar/i.test(type)) continue;
-          info.avatars.add(type + match[2]);
+      case "DCitGnrStrt":
+        if (info.client && line.includes("GetQueuedTransmission returns:")) {
+          info.resumes.push(Number(line.match(P_TIMESTAMP)?.[1]));
         }
         break;
+      case "Reusing id=": {
+        if (!info.client || info.avatars.size >= 200000) break;
+        for (const match of line.matchAll(/(previously had |new object: )(([A-Za-z]\w{0,90})Avatar(?:Desert)?(?:Leader)?)(\d+)\b/g)) {
+          const [, action, type, family, serial] = match;
+          if (/Tenno|Operator|PetAvatar|Sentinel|Ally|Replicant|Clone|Turret|Dropship|CrewShip|Maggot|RusherAvatar/i.test(type)) continue;
+          // A recycled slot can mention the previous occupant minutes later.
+          // Only a new object has a usable arrival time. Keep variants distinct
+          // for deduplication, then group their counts by unit family.
+          const key = type + serial;
+          const record = info.avatars.get(key);
+          if (record?.time) continue;
+          const time = action === "new object: " ? Number(line.match(P_TIMESTAMP)?.[1]) : null;
+          if (!record || time) info.avatars.set(key, { family, serial: Number(serial), time });
+        }
+        break;
+      }
     }
   }
 
   function prepareClient(run, info) {
     const observations = {};
-    for (const avatar of info.avatars) {
-      const type = avatar.replace(/Avatar\d+$/, "Agent");
+    for (const { family } of info.avatars.values()) {
+      const type = family + "Agent";
       observations[type] = (observations[type] || 0) + 1;
     }
-    info.avatars.clear();
     const end = run.lastReward || info.finished || info.ending;
     // A short return to the lobby alone often means the squad rerolled the map.
     if (!end || (!run.lastReward && !Object.keys(observations).length
@@ -500,6 +512,87 @@
     run.pauseOpen = null;
     run.squadmates = [...new Set([...info.squad, ...run.squadmates])].filter(name => name !== run.host);
     return end > run.preciseStart;
+  }
+
+  const CLIENT_DRONE = "CorpusEliteShieldDrone";
+  const TYANA_GRINEER = new Set(["EliteRifleLancer", "FemaleGrineer", "GrineerMarineLeader", "GrineerMarinePistol",
+    "HeavyFemaleGrineer", "JetpackMarine", "ShieldLancer", "ShotgunLancer", "MacheteWoman", "EvisceratorLancer"]);
+  const TYANA_CORPUS = new Set(["DiscDrone", "EliteSpaceman", "LaserCannonBiped", "NullifySpaceman",
+    "ShieldDrone", "ShockwaveBiped", "SniperSpaceman", "SuperMoaBiped"]);
+
+  // Tyana alternates Grineer then Corpus. Earlier sightings can lack times,
+  // so only use serial order when every pair and every timed sighting agrees.
+  function tyanaRotations(avatars, phases) {
+    const groups = [];
+    let side = null;
+    let lastSerial = -1;
+    for (const avatar of avatars) {
+      if (avatar.serial <= lastSerial) return null;
+      lastSerial = avatar.serial;
+      const next = TYANA_GRINEER.has(avatar.family) ? "G" : TYANA_CORPUS.has(avatar.family) ? "C" : null;
+      if (next === "G" && side !== "G") groups.push([]);
+      if (next) side = next;
+      const index = groups.length - 1;
+      const phase = phases[index];
+      if (!phase || (avatar.time && (avatar.time < phase.from || avatar.time > phase.to))) return null;
+      groups[index].push(avatar);
+    }
+    return side === "C" && groups.length === phases.length ? groups : null;
+  }
+
+  function clientMetrics(run, info) {
+    const avatars = [...info.avatars.values()].filter(a => !a.time || (a.time >= run.startTime && a.time <= run.endTime));
+    if (!avatars.length) return null;
+    const phases = calculateRotationPhases(run);
+    const ordered = run.nodeKey === "SolNode450" && phases.length
+      ? tyanaRotations(avatars.sort((a, b) => a.serial - b.serial), phases) : null;
+    const timed = avatars.filter(a => a.time).sort((a, b) => a.time - b.time);
+    const drones = run.clientObservations.CorpusEliteShieldDroneAgent || 0;
+    const summary = { units: avatars.length, drones, rotations: [] };
+    const pauses = [];
+    let cursor = 0;
+    let firstTimed = -1;
+    const arrivals = [];
+    for (const [index, phase] of phases.entries()) {
+      const start = cursor;
+      while (cursor < timed.length && timed[cursor].time <= phase.to) cursor++;
+      const group = ordered ? ordered[index] : timed.slice(start, cursor);
+      const complete = group.length > 0 && group.every(a => a.time);
+      // Skip the first partially recorded interval when slot reuse starts late.
+      const covered = complete && (ordered || start > 0 || timed.length === avatars.length);
+      const observed = ordered || covered;
+      const count = group.filter(a => a.family === CLIENT_DRONE).length;
+      const times = covered ? timed.slice(start, cursor).filter(a => a.family === CLIENT_DRONE).map(a => a.time) : [];
+      if (covered && firstTimed < 0) firstTimed = index;
+      if (covered) arrivals.push(...times);
+      let seconds = phase.seconds;
+      if (index && run.nodeKey === "SolNode450") {
+        const resume = info.resumes.find(t => t > phase.from && t < phase.to) || (covered && timed[start].time);
+        if (resume) {
+          pauses.push([phase.from, resume]);
+          seconds = phase.to - resume;
+        }
+      }
+      summary.rotations.push({
+        seconds, units: observed ? group.length : null, drones: observed && count ? count : null,
+        inferred: Boolean(ordered && !complete), times,
+      });
+    }
+    const countsCoverRun = phases.length > 0 && summary.rotations.every(r => r.drones && r.units > r.drones)
+      && summary.rotations.reduce((sum, r) => sum + r.units, 0) === avatars.length;
+    summary.covered = countsCoverRun && drones >= MIN_RUN_DRONES && avatars.length >= MIN_RUN_ENEMIES;
+    const intervals = pauses.length ? pauses : run.pauseIntervals;
+    const seconds = run.totalDuration - pauseSeconds({ pauseIntervals: intervals }, run.startTime, run.endTime);
+    if (summary.covered && seconds > 0) summary.perMinute = avatars.length * 60 / seconds;
+    if (firstTimed >= 0 && arrivals.length > 1 && summary.rotations.slice(firstTimed).every(r => r.times.length)) {
+      const sample = { droneTimestamps: arrivals, pauseIntervals: intervals, startTime: run.startTime, endTime: run.endTime };
+      const { rows, droughtPercent, totalSeconds } = calculateCadence(sample);
+      if (totalSeconds > 0) summary.cadence = {
+        rows, droughtPercent, interval: (arrivals.at(-1) - arrivals[0]) / (arrivals.length - 1),
+        firstRotation: firstTimed + 1,
+      };
+    }
+    return summary;
   }
 
   // Session IDs can span several missions. Bind the key to the loaded mission,
@@ -791,7 +884,7 @@
           this.cur.nodeKey = selectedNode;
           matchContexts.set(this.cur, {
             client: line.includes("Client loaded"), loaded: lineTimestamp, session: this.session,
-            epoch: this.processUtcEpochMs, host: this.squadHost, squad: new Set(), avatars: new Set(),
+            epoch: this.processUtcEpochMs, host: this.squadHost, squad: new Set(), avatars: new Map(), resumes: [],
           });
           return;
         }
@@ -1312,7 +1405,10 @@
         if (!run.levelPath) run.levelPath = matchContexts.get(run)?.level || "";
         deriveRun(run);
         if (run.clientOnly) {
-          const host = matchContexts.get(run)?.host;
+          const info = matchContexts.get(run);
+          run.clientMetrics = clientMetrics(run, info);
+          info.avatars.clear();
+          const host = info.host;
           if (host && run.squadmates.includes(host)) {
             run.squadmates = [run.host, ...run.squadmates].filter(name => name && name !== host);
             run.host = host;
@@ -1960,7 +2056,7 @@
       if (end < 0) end = text.length;
       if (end > start && text.charCodeAt(end - 1) === 13) end -= 1;
       const line = text.slice(start, end);
-      if (match[0] !== "Reusing id=" || /Avatar\d/.test(line)) callback(line, match[0]);
+      if (match[0] !== "Reusing id=" || /Avatar(?:Desert)?(?:Leader)?\d/.test(line)) callback(line, match[0]);
       P_RELEVANT_TOKEN.lastIndex = end + 1;
     }
   }
