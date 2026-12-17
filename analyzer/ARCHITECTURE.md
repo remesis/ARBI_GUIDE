@@ -12,11 +12,35 @@ browser. The Pages bundle never uploads an `EE.log` or arbitrary log lines.
    by the UI.
 4. Player and squad names can appear in the local report but never enter the
    contribution payload.
-5. Every recognized Arbitration run is reduced to
+5. Each eligible local host run is reduced to
    `arbi-analyzer-run/v2` and submitted to `POST /api/analyzer/spawns` only on
    the canonical `arbi.guide` host. Eligible Defense and Interception runs may
    also carry coordinate-bearing spawn points; other modes send an empty point
    list while still contributing the reduced run record.
+6. Client reports never contribute to the aggregate endpoint. The browser keeps
+   reward timing and observed unit types separate from confirmed host counts.
+   The page and PNG use the same dashboard for all runs. Until a host report
+   matches, only recorded rotation timings are plotted. Unavailable host
+   metrics use dashes and do not participate in comparisons.
+
+### Temporary squad reports
+
+On import, the browser can share each host run separately for an hour. The
+setting defaults to enabled. Disabling it stops uploads and lookups and requests
+revocation of this browser's live shares. Reopening a saved run does not share it.
+
+Matching requires the squad session, mission, seed, level, squad and a common
+event time. The browser derives an AES-GCM key and sends only a separate lookup
+token and the encrypted measurements. These include timing, enemy counts,
+composition, wave and spawn data needed to redraw the report. Neither raw IDs
+nor names, log lines or manually entered Vitus are in that report. The receiving
+browser verifies the match, reconstructs the charts and uses its own player names.
+
+The share service accepts a single lookup at a time, checks server expiry on
+every read and has no listing or session search. Matching demonstrates possession
+of the same details. An editable log cannot authenticate a game account.
+
+### Mission discovery
 
 Mission discovery does not depend on the localized display name. The parser
 binds an Arbitration vote or load to its stable `SolNode`, `ClanNode`, or
@@ -123,9 +147,9 @@ identity hash. Existing Defense/Interception rows therefore deduplicate instead
 of being recopied when their reduced record is reconciled. No actual-Vitus
 entry is uploaded.
 
-No raw lines, player names, squad names, hardware identifiers, absolute
+The averages endpoint receives no raw lines, player names, squad names, hardware identifiers, absolute
 timestamps, drone-timestamp history, per-wave histories, NPC composition,
-actual Vitus, unrelated metrics, or full log files are submitted. The hash is a
+actual Vitus, unrelated metrics, or full log files. The hash is a
 duplicate key, not proof that public-client data is honest.
 
 ## Duplicate behavior
@@ -240,8 +264,7 @@ queryable from the raw table but is not shown as an extra dashboard column.
 by the Analyzer's **Time at 15+ enemies** card. Survival, Disruption, and Void Cascade use the
 same local calculation at 30+ instead. The Worker derives that threshold from
 the server-owned mission mode, and the aggregate view displays the weighted
-result as values such as `0.3% at 15+`; neither a live-count timeline nor raw
-log events leave the client.
+result as values such as `0.3% at 15+`; the aggregate endpoint receives neither a live-count timeline nor raw events.
 
 `drone_dry_seconds / drone_cadence_seconds * 100` is exactly the value shown
 by the Analyzer's **Dry ≥12s** card. The numerator is the summed duration of
@@ -249,8 +272,7 @@ pause-adjusted gaps at least 12 seconds long; the denominator is the summed
 duration of every positive pause-adjusted drone gap. The aggregate view sums
 both reduced durations before dividing, so longer observed cadence histories
 contribute proportionally. `Dry ≥12s` appears immediately after
-`High-enemy time`; no individual drone timestamps or gap history leave the
-client.
+`High-enemy time`; the aggregate endpoint receives no individual drone timestamps or gap history.
 
 `analyzer_enemy_saturation_runs` stores only the time spent at each exact live
 enemy count, not the live-count timeline or its timestamps. The first 51 JSON

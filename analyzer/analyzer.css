@@ -189,6 +189,10 @@ button, a, label { -webkit-tap-highlight-color: transparent; }
 .tileset-average-toggle.is-active { background: rgba(54, 207, 224, .13); box-shadow: inset 0 0 0 1px rgba(104, 231, 244, .08), 0 0 12px rgba(54, 207, 224, .08); }
 .tileset-average-toggle:not(.is-active) { opacity: .62; }
 .tileset-average-toggle:hover, .tileset-average-toggle:focus-visible { background: rgba(54, 207, 224, .19); box-shadow: 0 0 13px rgba(54, 207, 224, .18); outline: none; }
+#tilesetAverageToggle { margin-bottom: 8px; }
+.client-share-toggle:not(.is-active) { color: var(--text); background: var(--panel-2); border-color: var(--border); opacity: 1; }
+.client-share-toggle:not(.is-active):is(:hover, :focus-visible) { border-color: var(--accent); }
+
 
 .saved-runs-section { margin: 0 0 7px; }
 .saved-runs-toggle {
@@ -646,6 +650,9 @@ body.empty-page-drag::after {
 .vitus-curve-summary { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 2px 0 4px; color: var(--muted); font: 400 14px/1.2 Inter, system-ui, sans-serif; }
 .vitus-curve-summary > div:first-child { padding-top: 3px; }
 .vitus-curve-summary b { color: var(--accent); font-weight: 900; }
+.vitus-card--curve:not(.vitus-card--visual) .vitus-curve-summary { margin-bottom: 20px; }
+.correlation-card .correlation-legend .correlation-legend-item:disabled { cursor: default; background: transparent; }
+.correlation-card .correlation-legend-item.is-unavailable { opacity: .65; }
 .vitus-card--curve .vitus-design-rate { position: relative; z-index: 2; }
 .vitus-card--curve .vitus-design-rate-delta { position: absolute; top: 100%; right: 0; margin-top: 5px; pointer-events: none; }
 .vitus-curve-axis { height: 44px; margin-top: 0; }

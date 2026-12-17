@@ -25,7 +25,7 @@
   const COMPANION_JOIN_RESOLUTION_SECONDS = 30;
   const PARALLEL_PARSE_MIN_BYTES = 512 * 1024 * 1024;
   const PARALLEL_PARSE_MAX_WORKERS = 4;
-  const PARALLEL_SCANNER_URL = "./scanner-worker.js?v=20261130-24";
+  const PARALLEL_SCANNER_URL = "./scanner-worker.js?v=20261217-25";
   const LIVE_SEGMENT_CACHE = new WeakMap();
   const HIGH_DENSITY_SATURATION_TYPES = new Set(["SURVIVAL", "DISRUPTION", "VOID CASCADE"]);
   const EXPANDED_SATURATION_TYPES = new Set(["SURVIVAL", "DISRUPTION", "MIRROR DEFENSE", "VOID CASCADE"]);
@@ -174,7 +174,7 @@
   const P_ELITE_ALERT = /^!?(\d+\.\d+).*EliteAlertMission at ((?:Sol|Clan|Settlement)Node\d+)(?:\s+\(([^)]{1,120})\))?/i;
   const P_LEVEL = /^!?(\d+\.\d+).*Game \[Info\]: Level=(\/[^\s,]+)/;
   const P_LEVEL_COMPONENT = /Required by object (\/Lotus\/Levels\/[A-Za-z0-9_/-]+)\/Scope/;
-  const P_RELEVANT_TOKEN = /Current time:|OnAgentCreated|Destroying CorpusEliteShieldDroneAvatar|ResourceDropChanceBlessingStoreItem|LotusProfileData::OnRequestHubBlessings|LotusProfileData::SendHubBlessing|LotusProfileData::OnSendHubBlessing|Mission name:|ShowMissionVote|_EliteAlert|enemySpec=\/Lotus\/Types\/Game\/EnemySpecs\/Zariman\/|spawn point:|AI Agent Initialize|EliteAlertMission at|Game \[Info\]: Level=|Required by object \/Lotus\/Levels\/|_SleepBetweenWaves|DefenseReward\.swf|ProjectionsCountdown\.swf|Starting wave|Defense wave:|Loop Defense wave:|TerritoryMission\.lua|PurifyMission\.lua: ModeState =|Survival: Starting survival|Survival: Gave reward tier|Zariman Survival \(Void Cascade\): State Change: ENDLESS|ZarimanSurvivalMission\.lua: Gave reward tier|Disruption: State change: ARTIFACT_ROUND|Disruption: Endless mission reward given|EOM: All players extracting|loadout loader finished|change=UNREGISTERED|received JOIN message from|received LEAVE message from|AddSquadMember:|Client joining mission in-progress|setting owner player to|SentinelAvatar: registering|LotusSentinelAvatar with ID|MonitoredTicking|Live /g;
+  const P_RELEVANT_TOKEN = /JoinSquadSessionCallback\. Session id=|CHATREDUX - SessionID:|HostSessionDone \(|SendSessionUpdate: updating sessionId:|DeleteSessionCallback\(|Host migration, local|Game successfully connected to:|OnStateStarted, mission type=|GameRulesImpl - changing state from SS_STARTED to SS_ENDING|MISSION_SCORE |nemesis: adding squad member |seed=|"seed" :|DefenseGameMiddleTrans|Reusing id=|Current time:|OnAgentCreated|Destroying CorpusEliteShieldDroneAvatar|ResourceDropChanceBlessingStoreItem|LotusProfileData::OnRequestHubBlessings|LotusProfileData::SendHubBlessing|LotusProfileData::OnSendHubBlessing|Mission name:|ShowMissionVote|_EliteAlert|enemySpec=\/Lotus\/Types\/Game\/EnemySpecs\/Zariman\/|spawn point:|AI Agent Initialize|EliteAlertMission at|Game \[Info\]: Level=|Required by object \/Lotus\/Levels\/|_SleepBetweenWaves|DefenseReward\.swf|ProjectionsCountdown\.swf|Starting wave|Defense wave:|Loop Defense wave:|TerritoryMission\.lua|PurifyMission\.lua: ModeState =|Survival: Starting survival|Survival: Gave reward tier|Zariman Survival \(Void Cascade\): State Change: ENDLESS|ZarimanSurvivalMission\.lua: Gave reward tier|Disruption: State change: ARTIFACT_ROUND|Disruption: Endless mission reward given|EOM: All players extracting|loadout loader finished|change=UNREGISTERED|received JOIN message from|received LEAVE message from|AddSquadMember:|Client joining mission in-progress|setting owner player to|SentinelAvatar: registering|LotusSentinelAvatar with ID|MonitoredTicking|Live /g;
 
   const UTC_MONTH_INDEX = Object.freeze({
     Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5,
@@ -414,8 +414,126 @@
     return found;
   }
 
+  // Matching material lives only for the imported run, outside serializable reports.
+  const matchContexts = new WeakMap();
+
+  function sessionEvent(parser, line, token) {
+    if (token === "JoinSquadSessionCallback. Session id=") {
+      const join = line.match(/Session id=([a-f0-9]{24}), host name=(.+)$/i);
+      parser.session = join && !/^0+$/.test(join[1]) ? parser.intern(join[1].toLowerCase()) : "";
+      parser.squadHost = join ? cleanName(join[2]) : "";
+      return;
+    }
+    if (token === "CHATREDUX - SessionID:" || token === "HostSessionDone ("
+        || token === "SendSessionUpdate: updating sessionId:" || token === "DeleteSessionCallback(") {
+      const session = line.match(/(?:CHATREDUX - SessionID: |HostSessionDone \(1, sessionId=|SendSessionUpdate: updating sessionId: )([a-f0-9]{24})\b/i)?.[1];
+      if (!session || parser.session !== session.toLowerCase()) parser.squadHost = "";
+      parser.session = session && !/^0+$/.test(session) ? parser.intern(session.toLowerCase()) : "";
+      return;
+    }
+    const info = matchContexts.get(parser.cur);
+    if (!info) return;
+    switch (token) {
+      case "Host migration, local":
+        info.session = "";
+        break;
+      case "seed=":
+      case '"seed" :': {
+        const seed = line.match(/^\s*(?:seed=|"seed"\s*:\s*)(-?\d{1,12}),?\s*$/);
+        if (seed && info.seed == null) info.seed = Number(seed[1]);
+        break;
+      }
+      case "Game successfully connected to:": {
+        const level = line.match(/Game successfully connected to: (\/Lotus\/Levels\/Proc\/[\w+/-]+\.lp) /);
+        if (level && !info.level && !NON_MISSION_LEVEL.some(part => level[1].toLowerCase().includes(part))) {
+          info.level = parser.intern(level[1]);
+        }
+        break;
+      }
+      case "OnStateStarted, mission type=":
+        info.started ||= Number(line.match(P_TIMESTAMP)?.[1]);
+        break;
+      case "GameRulesImpl - changing state from SS_STARTED to SS_ENDING":
+        info.ending = Number(line.match(P_TIMESTAMP)?.[1]);
+        break;
+      case "MISSION_SCORE ":
+        if (line.includes(`MISSION_SCORE ${parser.cur.nodeKey} `)) info.finished = Number(line.match(P_TIMESTAMP)?.[1]);
+        break;
+      case "nemesis: adding squad member ": {
+        const name = cleanName(line.split(token)[1]);
+        if (name && info.squad.size < 4) info.squad.add(parser.intern(name));
+        break;
+      }
+      case "DefenseGameMiddleTrans":
+        if (info.client && line.includes("TRANSMISSION: Received Transmission:")) {
+          info.defenseStart ||= Number(line.match(P_TIMESTAMP)?.[1]);
+        }
+        break;
+      case "Reusing id=":
+        if (!info.client || info.avatars.size >= 200000) break;
+        for (const match of line.matchAll(/(?:previously had |new object: )([A-Za-z]\w{0,90}Avatar)(\d+)\b/g)) {
+          const type = match[1];
+          if (/Tenno|Operator|PetAvatar|Sentinel|Ally|Replicant|Clone|Turret|Dropship|CrewShip|Maggot|RusherAvatar/i.test(type)) continue;
+          info.avatars.add(type + match[2]);
+        }
+        break;
+    }
+  }
+
+  function prepareClient(run, info) {
+    const observations = {};
+    for (const avatar of info.avatars) {
+      const type = avatar.replace(/Avatar\d+$/, "Agent");
+      observations[type] = (observations[type] || 0) + 1;
+    }
+    info.avatars.clear();
+    const end = run.lastReward || info.finished || info.ending;
+    // A short return to the lobby alone often means the squad rerolled the map.
+    if (!end || (!run.lastReward && !Object.keys(observations).length
+        && end - info.loaded < (info.finished ? 60 : 300))) return false;
+    run.clientOnly = true;
+    run.clientObservations = observations;
+    run.levelPath = info.level || "";
+    run.preciseStart = run.preciseStart || info.defenseStart || info.started || info.loaded;
+    run.lastActivity = end;
+    run.extractionTime = 0;
+    run.pauseOpen = null;
+    run.squadmates = [...new Set([...info.squad, ...run.squadmates])].filter(name => name !== run.host);
+    return end > run.preciseStart;
+  }
+
+  // Session IDs can span several missions. Bind the key to the loaded mission,
+  // squad and a synchronized event. Try a neighboring minute only near its edge.
+  async function matchKeys(run) {
+    const info = matchContexts.get(run);
+    if (!info?.session || !info.level || info.seed == null || !Number.isFinite(info.epoch)
+        || !ARBI_NODES[run.nodeKey] || info.client !== Boolean(run.clientOnly)) return [];
+    const roster = info.squad.size >= 2 ? [...info.squad] : [run.host, ...run.squadmates];
+    const players = [...new Set(roster.filter(Boolean).map(name => name.toLowerCase()))].sort();
+    if (players.length < 2 || players.length > 4) return [];
+    const vote = ["DEFENSE", "MIRROR DEFENSE", "INTERCEPTION", "INFESTED SALVAGE", "DISRUPTION"].includes(run.missionType)
+      && run.rewardTimestamps[0];
+    const anchor = vote || info.finished || info.started;
+    if (!anchor) return [];
+    const utc = Math.round(info.epoch / 1000 + anchor);
+    const slots = new Set([Math.floor(utc / 60)]);
+    if (info.client) {
+      slots.add(Math.floor((utc - 15) / 60));
+      slots.add(Math.floor((utc + 15) / 60));
+    }
+    const event = vote ? "reward" : info.finished ? "end" : "start";
+    return Promise.all([...slots].map(async slot => {
+      const input = ["arbi-share-v1", info.session, run.nodeKey, info.seed, info.level, players, event, slot];
+      const secret = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(input)));
+      return { secret, utc };
+    }));
+  }
+
   class Parser {
-    constructor() {
+    constructor({ includeClients = false } = {}) {
+      this.includeClients = includeClients;
+      this.session = "";
+      this.squadHost = "";
       this.runs = [];
       this.cur = createRun();
       this.advertised = [];
@@ -441,6 +559,10 @@
 
     feedLine(line, relevantToken) {
       if (!line || line === "\r" || line.includes("Game [Warning]:") || line.includes("DamagePct")) return;
+      if (this.includeClients) {
+        const token = relevantToken ?? line.match(P_RELEVANT_TOKEN)?.[0];
+        sessionEvent(this, line, token);
+      }
       const hasCurrentTime = relevantToken === "Current time:"
         || (relevantToken === undefined && line.includes("Current time:"));
       if (hasCurrentTime) {
@@ -661,6 +783,18 @@
         return;
       }
       if (selectedNode) {
+        const loading = line.includes("Host loading") || line.includes("Client loaded");
+        if (this.includeClients && loading && line.includes("with MissionInfo:")) {
+          if (!this.cur.isArbitration || (this.cur.nodeKey && this.cur.nodeKey !== selectedNode) || matchContexts.has(this.cur)) {
+            this.startMission(selectedNode, lineTimestamp, selectedNode);
+          }
+          this.cur.nodeKey = selectedNode;
+          matchContexts.set(this.cur, {
+            client: line.includes("Client loaded"), loaded: lineTimestamp, session: this.session,
+            epoch: this.processUtcEpochMs, host: this.squadHost, squad: new Set(), avatars: new Set(),
+          });
+          return;
+        }
         if (!this.cur.isArbitration) {
           this.pendingArbitration = { nodeKey: selectedNode, timestamp: lineTimestamp };
           if (line.includes("Host loading") || line.includes("Client loaded")) {
@@ -1163,7 +1297,8 @@
     }
 
     pushCurrent() {
-      if (hasData(this.cur)) {
+      const info = matchContexts.get(this.cur);
+      if (hasData(this.cur) || (info?.client && prepareClient(this.cur, info))) {
         finalizeRun(this.cur);
         this.runs.push(this.cur);
       }
@@ -1174,14 +1309,22 @@
       this.runs.forEach((run) => {
         finalizeRun(run);
         bindContext(run, this.advertised, this.levels);
+        if (!run.levelPath) run.levelPath = matchContexts.get(run)?.level || "";
         deriveRun(run);
+        if (run.clientOnly) {
+          const host = matchContexts.get(run)?.host;
+          if (host && run.squadmates.includes(host)) {
+            run.squadmates = [run.host, ...run.squadmates].filter(name => name && name !== host);
+            run.host = host;
+          }
+        }
         if (Number.isFinite(run.processUtcEpochMs) && Number.isFinite(run.startTime)) {
           run.sourceDate = new Date(run.processUtcEpochMs + run.startTime * 1000);
         }
         delete run.processUtcEpochMs;
         attachResourceBlessing(run, this.resourceBlessings);
       });
-      return this.runs.filter(hasData);
+      return this.runs.filter(run => hasData(run) || run.clientOnly);
     }
   }
 
@@ -1302,6 +1445,10 @@
       ? inferVoidCascadeFaction(run, node ? node[3] : "Unknown")
       : (node ? node[3] : "Unknown");
     run.tileset = node ? node[4] : tileFromPath(run.levelPath);
+    return calculateReport(run);
+  }
+
+  function calculateReport(run) {
     const saturationScale = saturationScaleForMission(run.missionType);
     const wavePhases = calculateWavePhases(run);
     const rotationPhases = calculateRotationPhases(run);
@@ -1812,7 +1959,8 @@
       let end = text.indexOf("\n", match.index);
       if (end < 0) end = text.length;
       if (end > start && text.charCodeAt(end - 1) === 13) end -= 1;
-      callback(text.slice(start, end), match[0]);
+      const line = text.slice(start, end);
+      if (match[0] !== "Reusing id=" || /Avatar\d/.test(line)) callback(line, match[0]);
       P_RELEVANT_TOKEN.lastIndex = end + 1;
     }
   }
@@ -1828,8 +1976,8 @@
     return tail ? tail.split("").join("") : "";
   }
 
-  function parseText(text) {
-    const parser = new Parser();
+  function parseText(text, options) {
+    const parser = new Parser(options);
     feedRelevantText(parser, String(text || ""));
     return parser.finish();
   }
@@ -1866,9 +2014,9 @@
     if (typeof TextDecoderStream === "undefined") {
       const text = await file.text();
       if (onProgress) onProgress(1);
-      return parseText(text);
+      return parseText(text, { includeClients: true });
     }
-    const parser = new Parser();
+    const parser = new Parser({ includeClients: true });
     const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = "";
     let decoded = 0;
@@ -1971,7 +2119,7 @@
         });
       })));
 
-      const parser = new Parser();
+      const parser = new Parser({ includeClients: true });
       for (let partIndex = 0; partIndex < parts.length; partIndex += 1) {
         const lines = parts[partIndex];
         for (let index = 0; index < lines.length; index += 2) {
@@ -1989,7 +2137,7 @@
   }
 
   async function parseFileSlices(file, onProgress) {
-    const parser = new Parser();
+    const parser = new Parser({ includeClients: true });
     const decoder = new TextDecoder();
     const chunkSize = 64 * 1024 * 1024;
     let offset = 0;
@@ -2038,6 +2186,10 @@
   }
 
   async function fingerprintRun(run) {
+    if (run.clientOnly) {
+      return sha256(stableStringify({ client: true, node: run.nodeKey, level: run.levelPath,
+        start: run.sourceDate?.valueOf(), rewards: run.rewardTimestamps, end: run.endTime }));
+    }
     const relative = (run.droneTimestamps || []).slice(0, 128).map((timestamp) => Math.round((timestamp - run.startTime) * 10) / 10);
     const shape = run.rewardTimestamps.length >= 3
       ? run.rewardTimestamps.slice(1).map((timestamp, index) => Math.round((timestamp - run.rewardTimestamps[index]) * 10) / 10)
@@ -2059,6 +2211,7 @@
   }
 
   async function buildContribution(run, options = {}) {
+    if (run.clientOnly || run.sharedReport) return null;
     const spawnEligible = ["DEFENSE", "INTERCEPTION"].includes(run.missionType);
     const spawnPoints = (spawnEligible ? Object.values(run.spawnPoints || {}) : [])
       .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z))
@@ -2140,6 +2293,8 @@
     parseFile,
     forEachRelevantLine,
     deriveRun,
+    calculateReport,
+    matchKeys,
     computeVitus,
     classifyVitusScenario,
     fingerprintRun,

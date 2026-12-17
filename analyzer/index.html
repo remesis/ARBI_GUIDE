@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#0b0d10">
   <title>Arbitration Analyzer · Warframe Arbitrations Guide</title>
   <link rel="icon" href="../logo.webp">
-  <link rel="stylesheet" href="./analyzer.css?v=20261009-102">
+  <link rel="stylesheet" href="./analyzer.css?v=20261217-104">
   <link rel="stylesheet" href="./correlation-test.css?v=20260928-41">
 </head>
 <body>
@@ -100,7 +100,7 @@
   <div class="app-shell">
     <aside id="runSidebar" class="run-sidebar" aria-label="Analyzer runs">
       <div class="sidebar-meta">
-        <span>Last updated: 2026-12-10</span>
+        <span>Last updated: 2026-12-17</span>
         <span class="viewer-count" id="viewerCount" aria-label="Current guide viewers">
           <svg width="14" height="10" aria-hidden="true"><use href="#icon-eye"></use></svg>
           <span id="viewerCountNum"></span>
@@ -129,6 +129,7 @@
       </div>
 
       <button id="tilesetAverageToggle" class="tileset-average-toggle is-active" type="button" aria-pressed="true">Toggle +/- tileset averages</button>
+      <button id="clientShareToggle" class="tileset-average-toggle client-share-toggle" type="button" aria-pressed="false" title="Controls sharing and looking up reports for matching squad logs. Disabling also removes this browser's active shares.">Disable 1 hour client share</button>
 
       <section class="saved-runs-section" aria-labelledby="savedRunsToggle">
         <button id="savedRunsToggle" class="saved-runs-toggle" type="button" aria-expanded="false" aria-controls="savedRunList">
@@ -153,9 +154,9 @@
         <img src="../logo.webp" alt="" width="96" height="96">
         <span class="eyebrow">LOCAL ARBITRATION ANALYZER</span>
         <h2>Drop in an EE.log</h2>
-        <p>All log parsing and report generation happen locally in your browser. Only the reduced SolNode spawn counts and coordinates needed for future aggregate metrics are submitted; no player names, raw log lines, or unrelated data are uploaded.</p>
-        <p>This tool analyzes your Warframe EE.log (which is meant to be player-readable) and returns useful insight about your Arbitration efficiency. Multiple Arbitration missions become separate entries in the run list.</p>
-        <p>A discrepancy between EE.log numbers and in-game stats is expected. The game's UI is known to misreport kills due to client/server desync. This tool considers the raw EE.log data the true data.</p>
+        <p>Log parsing and report generation happen locally in your browser. Your raw log lines, player names, session IDs, and Actual Vitus stay on your device. Anonymous run metrics and spawn positions contribute to tileset averages.</p>
+        <p>By default, each host report is encrypted and shared for one hour with matching squad logs. Disable sharing in the sidebar before importing to opt out.</p>
+        <p>Playing as a client? Load your log after the host. If no report matches, you'll see what your own log recorded. A dash means the information is missing.</p>
         <button id="emptyImportBtn" class="primary-button" type="button">Choose EE.log</button>
       </section>
 
@@ -173,11 +174,12 @@
 
   <script src="./html2canvas.min.js"></script>
   <script src="./minimaps/catalog-20261021-11.js"></script>
-  <script src="./parser.js?v=20261130-91"></script>
+  <script src="./parser.js?v=20261217-92"></script>
   <script src="./tier-data.js?v=20261130-1"></script>
   <script src="./spawn-alignment.js?v=20260820-1"></script>
   <script src="./submission.js?v=20260830-54"></script>
   <script src="./alecaframe-import.js?v=20261012-1"></script>
-  <script src="./analyzer-20261119-154.js"></script>
+  <script src="./client-share.js?v=20261217-1"></script>
+  <script src="./analyzer-20261217-156.js"></script>
 </body>
 </html>

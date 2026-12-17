@@ -32,7 +32,7 @@ test("local page includes guide navigation, log-folder helper, and PNG clipboard
   assert.equal(appBundles.length, 1);
   assert.equal(fs.readFileSync(path.join(analyzerDir, appBundles[0][1]), "utf8"),
     fs.readFileSync(path.join(analyzerDir, "analyzer.js"), "utf8"));
-  assert.match(html, /analyzer\.css\?v=20261009-102/);
+  assert.match(html, /analyzer\.css\?v=20261217-104/);
   assert.match(html, /document\.documentElement\.dataset\.analyzerLayout = "correlation-test"/);
   assert.match(html, /correlation-test\.css\?v=20260928-41/);
   assert.doesNotMatch(html, /URLSearchParams\(location\.search\).*layout/);
@@ -282,7 +282,9 @@ test("local page includes guide navigation, log-folder helper, and PNG clipboard
   assert.match(js, /setupAnalyzerTooltips\(\$\("#reportRoot"\)\);\s*syncMinimapStages\(\$\("#reportRoot"\)\);\s*syncReportHeaderAccent\(\$\("#reportRoot"\)\);\s*scheduleReportFit\(\)/);
   assert.match(js, /syncReportHeaderAccent\(report\);\s*const captureBounds = measureExportStage\(stage, report\)/);
   assert.match(css, /\.saturation-card/);
-  assert.match(js, /saturation\.rows\.map\(\(row,index\) => \{ const heat=heatColor\(1-index\/Math\.max\(1,saturation\.rows\.length-1\)\)/);
+  assert.match(js, /renderMetricBars\(saturation\.rows, run\.clientOnly\)/);
+  assert.match(js, /renderMetricBars\(cadence\.rows, run\.clientOnly\)/);
+  assert.match(js, /heatColor\(1 - index \/ Math\.max\(1, rows\.length - 1\)\)/);
   assert.match(css, /\.clear-heat-map/);
   assert.match(css, /\.activity-scroll\s*\{[^}]*overflow:\s*visible/);
   assert.match(css, /\.activity-grid\s*\{[^}]*gap:\s*1px[^}]*width:\s*100%[^}]*min-width:\s*0/);
@@ -410,7 +412,7 @@ test("Expected Vitus card style selector persists and stays out of copied images
   assert.equal((js.match(/const isMean = scenario\.label === "Average"/g) || []).length, 2);
   assert.doesNotMatch(js, /Number\(scenario\.z\) === 0/);
   assert.match(js, /const textColor = isMean \? "#72c7ff" : "#8a8b96"/);
-  assert.match(js, /const rate = view\.rate === null \? "⎵"/);
+  assert.match(js, /const rate = view\.rate === null \? view\.pending \?\? "⎵"/);
   assert.match(js, /view\.tilesetExpected === null \? "⎵"/);
   assert.match(js, /TILESET_AVERAGE_ENDPOINT = "\/api\/analyzer\/spawns\/averages"/);
   assert.match(js, /tilesetAverageVitusRate/);
@@ -744,7 +746,7 @@ test("saturation summary displays telemetry coverage as a smaller muted right-si
   assert.match(css, /\.saturation-summary \.big\s*\{[^}]*line-height:\s*1/);
   assert.match(css, /\.telemetry-coverage\s*\{[^}]*width:\s*100%[^}]*justify-self:\s*stretch[^}]*justify-items:\s*end[^}]*text-align:\s*right/);
   assert.match(css, /\.saturation-card \.telemetry-coverage \.big\s*\{[^}]*color:\s*var\(--muted\)[^}]*font-size:\s*30px/);
-  assert.match(js, /const comparison = state\.showTilesetAverages[\s\S]*?renderAverageDelta\(averageDelta,[\s\S]*?false\)/);
+  assert.match(js, /const comparison = !run\.clientOnly && state\.showTilesetAverages[\s\S]*?renderAverageDelta\(averageDelta,[\s\S]*?false\)/);
   assert.match(css, /\.saturation-value-row\s*\{[^}]*display:\s*flex[^}]*align-items:\s*baseline/);
   assert.match(css, /\.cadence-summary-dry \.big,[\s\S]*?\.cadence-summary-peak \.big\s*\{[^}]*color:\s*var\(--muted\)/);
 });
@@ -1064,10 +1066,28 @@ test("Stofler spawn analysis keeps wave 7+ points that align to the bottom-floor
   assert.match(js, /function renderSpawnColumn\(run\) \{\s*const points = analyzerSpawnPoints\(run\);/);
 });
 
+test("client reports keep the dashboard and distinguish missing measurements from observed zeroes", () => {
+  const js = fs.readFileSync(path.join(analyzerDir, "analyzer.js"), "utf8");
+  const css = fs.readFileSync(path.join(analyzerDir, "analyzer.css"), "utf8");
+  assert.doesNotMatch(css, /\.client-report\b/);
+  assert.match(js, /class="report-grid[^]*?renderClientKpis\(run\)[^]*?renderVitus\(run\)[^]*?renderSaturation\(run\)[^]*?renderComposition\(run\)/);
+  const source = js.match(/function renderMetricBars\([^]*?\n  \}/)[0];
+  const bars = new Function("h", "heatColor", "fmt", `${source}; return renderMetricBars;`)(
+    String, () => ({ color: "green" }), (value, digits) => value.toFixed(digits)
+  );
+  const rows = [{ label: "0-2", percent: 0 }, { label: "3-5", percent: 100 }];
+  const local = bars(rows, true);
+  assert.equal(local.match(/<strong>-<\/strong>/g).length, rows.length);
+  assert.doesNotMatch(local, /bar-fill|%/);
+  const host = bars(rows, false);
+  assert.match(host, /<strong>0\.0%<\/strong>/);
+  assert.match(host, /<strong>100\.0%<\/strong>/);
+});
+
 test("production correlation layout keeps the compact metrics and fixed hover readout", () => {
   const js = fs.readFileSync(path.join(analyzerDir, "analyzer.js"), "utf8");
   const css = fs.readFileSync(path.join(analyzerDir, "correlation-test.css"), "utf8");
-  const branchStart = js.indexOf('${CORRELATION_LAYOUT_ACTIVE ? `');
+  const branchStart = js.search(/CORRELATION_LAYOUT_ACTIVE \? `\s*\$\{averageKpi/);
   const branchEnd = js.indexOf('` : `', branchStart);
   assert.ok(branchStart >= 0 && branchEnd > branchStart);
   const compactKpis = js.slice(branchStart, branchEnd);
@@ -1080,7 +1100,7 @@ test("production correlation layout keeps the compact metrics and fixed hover re
   }
   assert.match(js, /function droneDespawnColor\(count\)/);
   assert.match(js, /1 - clamp\(\(value - 1\) \/ 4, 0, 1\)/);
-  assert.match(js, /<span>20s Drone despawns:<\/span><strong style="--despawn-color:\$\{droneDespawnColor\(droneDespawns\)\}">\$\{fmt\(droneDespawns\)\}/);
+  assert.match(js, /<span>20s Drone despawns:<\/span><strong style="--despawn-color:\$\{run\.clientOnly \? "var\(--muted\)" : droneDespawnColor\(droneDespawns\)\}">\$\{run\.clientOnly \? "-" : fmt\(droneDespawns\)\}/);
   assert.match(fs.readFileSync(path.join(analyzerDir, "analyzer.css"), "utf8"), /\.composition-despawns\s*\{[^}]*display:\s*inline-flex[^}]*gap:\s*\.34em/);
   assert.match(fs.readFileSync(path.join(analyzerDir, "analyzer.css"), "utf8"), /\.composition-despawns strong\s*\{[^}]*color:\s*var\(--despawn-color, var\(--text\)\)[^}]*font-size:\s*calc\(1em \+ 2px\)/);
   assert.match(css, /\.composition-despawns\s*\{[^}]*font-size:\s*calc\(var\(--report-subtext-size\) \+ 2px\)/);
@@ -1089,7 +1109,7 @@ test("production correlation layout keeps the compact metrics and fixed hover re
   assert.match(js, /class="cadence-interval-value-row"[\s\S]*?\$\{intervalComparison\}/);
   assert.match(js, /formatSignedVitus\(value, 2\)\}s`?, false/);
   assert.match(js, /<span class="mini">Dry ≥12s<\/span>/);
-  assert.match(js, /<span class="mini">Peak \/ 10s<\/span><div class="big">\$\{fmt\(peak\.count\)\}<\/div>/);
+  assert.match(js, /<span class="mini">Peak \/ 10s<\/span><div class="big">\$\{run\.clientOnly \? "-" : fmt\(peak\.count\)\}<\/div>/);
   assert.doesNotMatch(js, /peak-value-row/);
   assert.match(fs.readFileSync(path.join(analyzerDir, "analyzer.css"), "utf8"), /\.cadence-summary\s*\{[^}]*display:\s*flex[^}]*justify-content:\s*space-between/);
   assert.match(js, /class="correlation-tooltip-stage"/);
@@ -1170,7 +1190,7 @@ test("production correlation layout keeps the compact metrics and fixed hover re
   assert.match(css, /\.correlation-test-saturation \.metric-bars\s*\{[^}]*align-content:\s*space-between/);
   assert.match(css, /\.correlation-test-cadence \.metric-bars\s*\{[^}]*align-content:\s*space-between/);
   assert.match(css, /\.correlation-test-saturation > \.saturation-summary,[\s\S]*?\.correlation-test-cadence > \.cadence-summary\s*\{[^}]*align-self:\s*end/);
-  assert.match(js, /fixedIntervals = run\.missionType === "DISRUPTION"/);
+  assert.match(js, /fixedIntervals = !run\.clientOnly && \(run\.missionType === "DISRUPTION"/);
   assert.match(js, /fixedIntervals\s*\? correlationFixedActivePhases\(run\)/);
   assert.match(js, /calculateFixedDpmWindows\(run, windowSeconds\)/);
   assert.match(js, /axisPrefix = fixedIntervals \? "I" : "R"/);
